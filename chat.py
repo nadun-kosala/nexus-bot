@@ -39,7 +39,7 @@ PACKAGES_INTENT_TAG = "inquire_packages"
 
 # If the model's top-class probability is below this value the bot considers
 # the question "unknown" and enters learning mode.
-CONFIDENCE_THRESHOLD = 0.75
+CONFIDENCE_THRESHOLD = 0.85
 
 # ---------------------------------------------------------------------------
 # Model + intents loading  (unchanged from original)
@@ -68,53 +68,145 @@ model.eval()
 # Database helpers
 # ---------------------------------------------------------------------------
 
-def fetch_tour_packages() -> str:
+def fetch_tour_packages(user_input: str = "") -> tuple[str | None, bool]:
     """
-    Open a connection to chatbot_knowledge.db, query all rows from the
-    tour_packages table, and return a formatted, human-readable string.
+    Query the tour_packages table and return a granular, context-aware response.
 
-    The connection is always closed in the `finally` block — even if an
+    The function distinguishes four query modes based on keyword analysis:
+
+    1. **List-only** – No recognisable package name found AND no specific detail
+       keyword → return a bullet list of package names only (no prices/durations).
+       This happens when the user asks something like "What packages do you have?".
+
+    2. **Price** – Input contains "price", "cost", or "how much" → return only
+       the price for the matched package.
+
+    3. **Duration** – Input contains "duration", "how long", or "days" → return
+       only the duration for the matched package.
+
+    4. **Full details** – Input contains "details", "tell me about", or "full" →
+       return all fields for the matched package.
+
+    If the user's input implies a specific package (contains a partial name match)
+    but NO package is found in the database the function returns ``(None, False)``.
+    The caller must treat this as a fallback signal and trigger the learning loop.
+
+    The connection is always closed in the ``finally`` block — even if an
     exception occurs — so we never leak file handles.
 
+    Args:
+        user_input: The raw user message, used for keyword extraction.
+
     Returns:
-        A multi-line string listing every tour package, or a polite error
-        message if the database cannot be reached or the table is empty.
+        A ``(response_text, matched)`` tuple where:
+        - ``response_text`` is the formatted string to display (or ``None`` on
+          fallback).
+        - ``matched`` is ``True`` when a package was successfully identified and
+          ``False`` when the bot should fall back to the learning loop.
     """
     connection = None
     try:
         connection = sqlite3.connect(DB_PATH)
         cursor = connection.cursor()
 
+        input_lower = user_input.lower()
+
+        # ── Detail-type keywords ────────────────────────────────────────────────
+        PRICE_KEYWORDS    = ["price", "cost", "how much"]
+        DURATION_KEYWORDS = ["duration", "how long", "days"]
+        DETAIL_KEYWORDS   = ["details", "tell me about", "full"]
+
+        wants_price    = any(kw in input_lower for kw in PRICE_KEYWORDS)
+        wants_duration = any(kw in input_lower for kw in DURATION_KEYWORDS)
+        wants_details  = any(kw in input_lower for kw in DETAIL_KEYWORDS)
+
+        # ── Package-name extraction ─────────────────────────────────────────────
+        cursor.execute("SELECT package_name FROM tour_packages")
+        all_names = [row[0] for row in cursor.fetchall()]
+
+        matched_keyword = None
+        for name in all_names:
+            name_lower = name.lower()
+            # Try full name first, then each significant word
+            if name_lower in input_lower:
+                matched_keyword = name
+                break
+            for word in name_lower.split():
+                if len(word) > 3 and word in input_lower:  # skip short stop-words
+                    matched_keyword = name
+                    break
+            if matched_keyword:
+                break
+
+        # ── LIST-ONLY mode ──────────────────────────────────────────────────────
+        # The user is asking about packages in general (no specific name, no
+        # specific detail type).  Return only a bullet list of package names.
+        if not matched_keyword and not wants_price and not wants_duration and not wants_details:
+            if not all_names:
+                return (
+                    "I'm sorry, I don't have any tour packages listed right now. "
+                    "Please check back later or contact our team directly.",
+                    True,
+                )
+            lines = ["Here are our available Sri Lanka tour packages:\n"]
+            for name in all_names:
+                lines.append(f"  • {name}")
+            lines.append("\nWould you like details, pricing, or duration for any of these?")
+            return "\n".join(lines), True
+
+        # ── SPECIFIC PACKAGE mode ───────────────────────────────────────────────
+        # The user asked about a specific detail OR a specific package name.
+        # If we cannot locate any matching package → fallback sentinel.
+        if not matched_keyword:
+            # A detail keyword was used but no package name recognised → fallback
+            return None, False
+
         cursor.execute(
-            "SELECT package_name, duration, price_usd, description FROM tour_packages"
+            "SELECT package_name, duration, price_usd, description "
+            "FROM tour_packages WHERE package_name LIKE ?",
+            (f"%{matched_keyword}%",),
         )
-        rows = cursor.fetchall()
+        row = cursor.fetchone()
 
-        if not rows:
-            return (
-                "I'm sorry, I don't have any tour packages listed right now. "
-                "Please check back later or contact our team directly."
+        if not row:
+            # Package keyword matched a name in memory but no DB row found → fallback
+            return None, False
+
+        name, duration, price, description = row
+
+        # Return ONLY the requested detail ──────────────────────────────────────
+        if wants_price:
+            return f"The {name} package costs ${price:,.2f} per person.", True
+
+        if wants_duration:
+            return f"The {name} package lasts {duration}.", True
+
+        if wants_details:
+            response = (
+                f"Here are the full details for the '{name}' package:\n"
+                f"  • Duration    : {duration}\n"
+                f"  • Price       : USD ${price:,.2f} per person\n"
+                f"  • Description : {description}\n"
+                f"Would you like to book this package or need anything else?"
             )
+            return response, True
 
-        # Build a readable, numbered list of packages
-        lines = ["Here are our available Sri Lanka tour packages:\n"]
-        for index, (name, duration, price, description) in enumerate(rows, start=1):
-            lines.append(
-                f"  {index}. {name}\n"
-                f"     Duration : {duration}\n"
-                f"     Price    : USD ${price:,.2f} per person\n"
-                f"     Details  : {description}\n"
-            )
-
-        lines.append("Would you like more details on any of these packages?")
-        return "\n".join(lines)
+        # Fallback within matched-package: return full details by default
+        response = (
+            f"Here are the details for the '{name}' package:\n"
+            f"  • Duration    : {duration}\n"
+            f"  • Price       : USD ${price:,.2f} per person\n"
+            f"  • Description : {description}\n"
+            f"Would you like to book this package or need anything else?"
+        )
+        return response, True
 
     except sqlite3.Error as db_error:
-        # Log to console for debugging; return a safe message to the user.
         print(f"[chat.py] Database error in fetch_tour_packages: {db_error}")
         return (
             "I'm having trouble retrieving tour information right now. "
-            "Please try again in a moment."
+            "Please try again in a moment.",
+            True,   # DB error is not a 'missing package'; don't enter learning mode
         )
 
     finally:
@@ -219,15 +311,31 @@ while True:
     # LEARNING MODE — Capture the answer on the very next user turn
     # -----------------------------------------------------------------------
     if is_learning:
-        # The user's current input IS the answer to `pending_question`.
-        save_learned_fact(pending_question, sentence)
+        # --- Cancellation / validation guard ------------------------------------
+        # If the user's reply looks like a question or a cancellation command,
+        # abort learning mode and treat the input as a brand-new message.
+        cancel_words = {"cancel", "nevermind", "never mind", "stop"}
+        is_cancellation = (
+            "?" in sentence
+            or any(word in sentence.lower().split() for word in cancel_words)
+        )
 
-        # Reset learning state
-        is_learning      = False
-        pending_question = ""
+        if is_cancellation:
+            is_learning      = False
+            pending_question = ""
+            print(f"{bot_name}: No problem! Let me try to help you with something else.")
+            # Fall through to normal inference below (no `continue`)
+        else:
+            # The user's current input IS the answer to `pending_question`.
+            save_learned_fact(pending_question, sentence)
 
-        print(f"{bot_name}: Thank you! I have updated my knowledge base.")
-        continue   # Skip model inference for this turn
+            # Reset learning state
+            is_learning      = False
+            pending_question = ""
+
+            print(f"{bot_name}: Thank you! I have updated my knowledge base.")
+            continue   # Skip model inference for this turn
+        # ------------------------------------------------------------------------
 
     # -----------------------------------------------------------------------
     # LEARNED-FACTS LOOKUP — check DB before running the neural network
@@ -262,10 +370,27 @@ while True:
         # DATABASE INTERCEPT
         # If the model predicts `inquire_packages`, bypass the JSON file
         # and fetch live data from chatbot_knowledge.db instead.
+        # fetch_tour_packages returns a (response, matched) tuple.
+        # When matched=False the requested package does not exist in the DB
+        # and we must fall through to the learning loop (treated as low
+        # confidence) rather than showing a misleading package list.
         # --------------------------------------------------------------------
         if tag == PACKAGES_INTENT_TAG:
-            response = fetch_tour_packages()
-            print(f"{bot_name}: {response}")
+            response, matched = fetch_tour_packages(sentence)
+
+            if matched:
+                # A valid response was built — display it and move on.
+                print(f"{bot_name}: {response}")
+            else:
+                # The package the user mentioned is not in the database.
+                # Treat this identically to a low-confidence prediction and
+                # enter learning mode so the bot can acquire the knowledge.
+                is_learning      = True
+                pending_question = sentence
+                print(
+                    f"{bot_name}: I don't have information on that package yet. "
+                    "Could you tell me about it so I can learn?"
+                )
 
         # --------------------------------------------------------------------
         # STANDARD JSON RESPONSE
