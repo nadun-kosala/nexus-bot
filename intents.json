@@ -119,26 +119,35 @@
       "context": [""]
     },
     {
-      "tag": "options",
+      "tag": "inquire_packages",
       "patterns": [
-        "How can help me?",
-        "What you can do?",
-        "What help do you provide?",
-        "How you can be helpful?",
-        "What support is offered?",
-        "What are your services?",
-        "Tell me stuff",
-        "Why do you exist?",
-        "What is your purpose?",
-        "Help me, what can you do?",
-        "How can you help me?",
-        "What do you do?",
-        "What is it that you do here?",
-        "What is the meaning of your existence?"
+        "What tours do you have?",
+        "Show me your tour packages",
+        "What packages are available?",
+        "Tell me about your tours",
+        "What trips do you offer?",
+        "Do you have any travel packages?",
+        "I want to see your packages",
+        "List your tour packages",
+        "What are your available tours?",
+        "Can you show me travel packages?",
+        "What holiday packages do you have?",
+        "I'm interested in a tour",
+        "What Sri Lanka tours are available?",
+        "Show me travel options",
+        "What are your tour prices?",
+        "How much do your tours cost?",
+        "Tell me about Sri Lanka packages",
+        "I want to travel to Sri Lanka",
+        "What are my tour options?",
+        "Give me a list of tours",
+        "Do you have beach tours?",
+        "Is there a safari package?",
+        "Any cultural tours available?",
+        "What travel deals do you have?"
       ],
       "responses": [
-        "I can provide you with flights and hotel information",
-        "I can help you look up information on flight and or hotels prices based on the date and location you provide to me"
+        "Let me fetch our latest tour packages for you!"
       ],
       "context": [""]
     }
