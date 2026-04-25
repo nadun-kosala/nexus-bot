@@ -3,6 +3,7 @@ import json
 import sqlite3
 import os
 import torch
+from difflib import SequenceMatcher
 
 from model import NeuralNet
 from nltk_utils import bag_of_words, tokenize
@@ -49,41 +50,62 @@ model.eval()
 # Database helpers
 # ---------------------------------------------------------------------------
 
+def fuzzy_match_package_name(user_input: str, all_packages: list[str], threshold: float = 0.6) -> str | None:
+    """
+    Use difflib.SequenceMatcher to find the best package name match.
+
+    Resilient to minor user typos and phrasing variations. Returns the closest
+    match only if the similarity ratio exceeds the threshold; otherwise returns
+    None to allow the learning loop to activate.
+
+    Args:
+        user_input:  The raw user input (lowercased for comparison).
+        all_packages: List of available package names.
+        threshold:   Minimum similarity ratio (0.0 to 1.0) required for a match.
+                     Default 0.6 means 60% character sequence overlap.
+
+    Returns:
+        The best-matching package name, or None if no match exceeds threshold.
+    """
+    best_match: str | None = None
+    best_ratio = 0.0
+
+    for package in all_packages:
+        ratio = SequenceMatcher(None, user_input.lower(), package.lower()).ratio()
+        if ratio > best_ratio:
+            best_ratio = ratio
+            best_match = package
+
+    return best_match if best_ratio >= threshold else None
+
+
 def fetch_tour_packages(user_input: str = "") -> tuple[str | None, bool]:
     """
     Query the tour_packages table and return a granular, context-aware response.
 
-    The function distinguishes four query modes based on keyword analysis:
+    Architecture:
+    1. **List-only mode**: If the user explicitly requests a list (e.g., "what
+       packages", "list", "available") WITHOUT asking for a specific detail,
+       return a bullet list of package names only.
 
-    1. **List-only** – No recognisable package name found AND no specific detail
-       keyword → return a bullet list of package names only (no prices/durations).
-       This happens when the user asks something like "What packages do you have?".
+    2. **Fuzzy package matching**: If a specific package is implied, use fuzzy
+       matching (difflib) to locate the best candidate. If no fuzzy match is
+       found above the similarity threshold, trigger the learning loop.
 
-    2. **Price** – Input contains "price", "cost", or "how much" → return only
-       the price for the matched package.
-
-    3. **Duration** – Input contains "duration", "how long", or "days" → return
-       only the duration for the matched package.
-
-    4. **Full details** – Input contains "details", "tell me about", or "full" →
-       return all fields for the matched package.
-
-    If the user's input implies a specific package (contains a partial name match)
-    but NO package is found in the database the function returns ``(None, False)``.
-    The caller must treat this as a fallback signal and trigger the learning loop.
-
-    The connection is always closed in the ``finally`` block — even if an
-    exception occurs — so we never leak file handles.
+    3. **Granular detail modes** (once a package is matched):
+       - **Price mode**: Return only the price.
+       - **Duration mode**: Return only the duration.
+       - **Full details mode** (default): Return all fields.
 
     Args:
-        user_input: The raw user message, used for keyword extraction.
+        user_input: The raw user message, used for keyword extraction and
+                    package name matching.
 
     Returns:
-        A ``(response_text, matched)`` tuple where:
-        - ``response_text`` is the formatted string to display (or ``None`` on
-          fallback).
-        - ``matched`` is ``True`` when a package was successfully identified and
-          ``False`` when the bot should fall back to the learning loop.
+        A (response_text, matched) tuple where:
+        - response_text: The formatted reply string, or None to signal learning
+          loop activation.
+        - matched: True if a package was found; False to trigger learning mode.
     """
     connection = None
     try:
@@ -92,80 +114,65 @@ def fetch_tour_packages(user_input: str = "") -> tuple[str | None, bool]:
 
         input_lower = user_input.lower()
 
-        # ── Detail-type keywords ────────────────────────────────────────────────
+        # ── Keyword definitions ─────────────────────────────────────────────
         PRICE_KEYWORDS    = ["price", "cost", "how much"]
         DURATION_KEYWORDS = ["duration", "how long", "days"]
         DETAIL_KEYWORDS   = ["details", "tell me about", "full"]
+        LIST_KEYWORDS     = ["what packages", "list", "available", "options", "show me"]
 
         wants_price    = any(kw in input_lower for kw in PRICE_KEYWORDS)
         wants_duration = any(kw in input_lower for kw in DURATION_KEYWORDS)
         wants_details  = any(kw in input_lower for kw in DETAIL_KEYWORDS)
+        wants_list     = any(kw in input_lower for kw in LIST_KEYWORDS)
 
-        # ── Package-name extraction ─────────────────────────────────────────────
+        # ── Fetch all available packages from database ───────────────────────
         cursor.execute("SELECT package_name FROM tour_packages")
         all_names = [row[0] for row in cursor.fetchall()]
 
-        matched_keyword = None
-        for name in all_names:
-            name_lower = name.lower()
-            # Try full name first, then each significant word
-            if name_lower in input_lower:
-                matched_keyword = name
-                break
-            for word in name_lower.split():
-                if len(word) > 3 and word in input_lower:  # skip short stop-words
-                    matched_keyword = name
-                    break
-            if matched_keyword:
-                break
+        if not all_names:
+            return (
+                "I'm sorry, I don't have any tour packages listed right now. "
+                "Please check back later.",
+                True,
+            )
 
-       # ── LIST-ONLY mode ──────────────────────────────────────────────────────
-        LIST_KEYWORDS = ["what packages", "list", "available", "options", "show me"]
-        wants_list = any(kw in input_lower for kw in LIST_KEYWORDS)
+        # ── LIST-ONLY MODE ──────────────────────────────────────────────────
+        # If the user explicitly asks for a list AND no specific detail keyword
+        # is present, return the list of packages without matching a specific one.
+        if wants_list and not wants_price and not wants_duration and not wants_details:
+            lines = ["Here are our available Sri Lanka tour packages:\n"]
+            for n in all_names:
+                lines.append(f"  • {n}")
+            lines.append("\nWould you like details, pricing, or duration for any of these?")
+            return "\n".join(lines), True
 
-        # If we didn't find a specific package name...
-        if not matched_keyword:
-            # Check if they explicitly asked for the list of packages
-            if wants_list and not wants_price and not wants_duration and not wants_details:
-                if not all_names:
-                    return (
-                        "I'm sorry, I don't have any tour packages listed right now. "
-                        "Please check back later.",
-                        True,
-                    )
-                lines = ["Here are our available Sri Lanka tour packages:\n"]
-                for n in all_names:
-                    lines.append(f"  • {n}")
-                lines.append("\nWould you like details, pricing, or duration for any of these?")
-                return "\n".join(lines), True
-            else:
-                # They didn't ask for a list, and we don't recognize the package.
-                # Trigger the learning loop!
-                return None, False
+        # ── FUZZY PACKAGE MATCHING ──────────────────────────────────────────
+        # Try to match a specific package name using fuzzy matching.
+        # If no match is found, trigger the learning loop (return None, False).
+        matched_package = fuzzy_match_package_name(input_lower, all_names, threshold=0.6)
 
-        # ── SPECIFIC PACKAGE mode ───────────────────────────────────────────────
-        # The user asked about a specific detail OR a specific package name.
-        # If we cannot locate any matching package → fallback sentinel.
-        if not matched_keyword:
-            # A detail keyword was used but no package name recognised → fallback
+        if not matched_package:
+            # No package identified in the user's input.
+            # If they asked about tours but not a specific package, learn it.
             return None, False
 
+        # ── SPECIFIC PACKAGE FOUND ──────────────────────────────────────────
         cursor.execute(
             "SELECT package_name, duration, price_usd, description "
-            "FROM tour_packages WHERE package_name LIKE ?",
-            (f"%{matched_keyword}%",),
+            "FROM tour_packages WHERE package_name = ?",
+            (matched_package,),
         )
         row = cursor.fetchone()
 
         if not row:
-            # Package keyword matched a name in memory but no DB row found → fallback
+            # Fuzzy match found a name but the DB query failed (shouldn't happen).
             return None, False
 
         name, duration, price, description = row
 
-        # Return ONLY the requested detail ──────────────────────────────────────
+        # ── GRANULAR RESPONSE ───────────────────────────────────────────────
         if wants_price:
-            return f"The {name} package costs ${price:,.2f} per person.", True
+            return f"The {name} package costs USD ${price:,.2f} per person.", True
 
         if wants_duration:
             return f"The {name} package lasts {duration}.", True
@@ -180,7 +187,7 @@ def fetch_tour_packages(user_input: str = "") -> tuple[str | None, bool]:
             )
             return response, True
 
-        # Fallback within matched-package: return full details by default
+        # ── DEFAULT: Full details ───────────────────────────────────────────
         response = (
             f"Here are the details for the '{name}' package:\n"
             f"  • Duration    : {duration}\n"
@@ -231,8 +238,12 @@ def save_learned_fact(question: str, answer: str) -> None:
 def lookup_learned_fact(question: str) -> str | None:
     """
     Search `learned_facts` for a previously learned answer that matches the
-    user's question.  Uses a simple case-insensitive substring search so the
-    bot can handle slight rephrasing without a full fuzzy-match library.
+    user's question. Uses a combination of:
+    - Keyword overlap heuristic (word-set intersection) for simple rephrasing.
+    - Fuzzy matching (difflib) for typos and phrasing variations.
+
+    This makes the bot resilient to slight variations in how users rephrase
+    previously asked questions.
 
     Args:
         question: The raw user input to search against stored questions.
@@ -244,8 +255,7 @@ def lookup_learned_fact(question: str) -> str | None:
     try:
         connection = sqlite3.connect(DB_PATH)
         cursor = connection.cursor()
-        # Search for rows where the stored question contains every word
-        # from the user's input (simple keyword overlap heuristic).
+
         cursor.execute(
             "SELECT user_question, bot_answer FROM learned_facts"
         )
@@ -256,15 +266,31 @@ def lookup_learned_fact(question: str) -> str | None:
 
         question_lower = question.lower()
         best_match_answer = None
-        best_overlap = 0
+        best_score = 0.0
 
         for stored_q, stored_a in rows:
-            stored_words = set(stored_q.lower().split())
+            stored_q_lower = stored_q.lower()
+
+            # --- Keyword overlap scoring ---
+            stored_words = set(stored_q_lower.split())
             input_words  = set(question_lower.split())
-            overlap = len(stored_words & input_words)
-            # Require at least 2 words to overlap (or full single-word match)
-            if overlap > best_overlap and (overlap >= 2 or stored_q.lower() == question_lower):
-                best_overlap = overlap
+            keyword_overlap = len(stored_words & input_words)
+
+            # Require at least 2 words to overlap for keyword-based match.
+            if keyword_overlap >= 2:
+                # Score based on overlap ratio to the stored question
+                score = keyword_overlap / len(stored_words) if stored_words else 0.0
+                if score > best_score:
+                    best_score = score
+                    best_match_answer = stored_a
+                continue
+
+            # --- Fuzzy matching fallback ---
+            # If keyword overlap isn't enough, check sequence similarity.
+            fuzzy_score = SequenceMatcher(None, question_lower, stored_q_lower).ratio()
+            if fuzzy_score > 0.75 and fuzzy_score > best_score:
+                # 75% similarity indicates a likely rephrase or typo match.
+                best_score = fuzzy_score
                 best_match_answer = stored_a
 
         return best_match_answer
@@ -300,11 +326,13 @@ while True:
     # LEARNING MODE — Capture the answer on the very next user turn
     # -----------------------------------------------------------------------
     if is_learning:
-        # --- Cancellation / validation guard ------------------------------------
-        # If the user's reply looks like a question or a cancellation command,
-        # abort learning mode and treat the input as a brand-new message.
-        cancel_words = {"cancel", "nevermind", "never mind", "stop", "quit"}
-        is_cancellation = any(word in sentence.lower().split() for word in cancel_words)
+        # --- Cancellation guard ------------------------------------------------
+        # Only abort the learning loop if the user explicitly types a command
+        # like "cancel", "stop", or "quit". Otherwise, treat the input as the
+        # answer to be learned.
+        CANCEL_COMMANDS = {"cancel", "stop", "quit", "nevermind", "never mind"}
+        user_words = sentence.lower().split()
+        is_cancellation = any(cmd in user_words for cmd in CANCEL_COMMANDS)
 
         if is_cancellation:
             is_learning      = False
@@ -319,9 +347,9 @@ while True:
             is_learning      = False
             pending_question = ""
 
-            print(f"{bot_name}: Thank you! I have updated my knowledge base.")
+            print(f"{bot_name}: Thank you! I've updated my knowledge base.")
             continue   # Skip model inference for this turn
-        # ------------------------------------------------------------------------
+        # ----
 
     # -----------------------------------------------------------------------
     # LEARNED-FACTS LOOKUP — check DB before running the neural network
