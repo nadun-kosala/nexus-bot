@@ -1,22 +1,3 @@
-"""
-chat.py — Nexus Chatbot Inference Engine
-=========================================
-Loads the trained PyTorch model, classifies user input, and generates a
-response. For the `inquire_packages` intent the response is fetched live
-from the SQLite Knowledge Base (chatbot_knowledge.db) rather than from the
-static intents.json file, fulfilling the persistent-storage requirement.
-
-Self-Learning Loop
-------------------
-When the model's softmax confidence falls below CONFIDENCE_THRESHOLD the bot
-enters "learning mode":
-  1. It stores the user's original question in `pending_question`.
-  2. On the next turn it captures the user's reply as the answer, inserts the
-     Q&A pair into the `learned_facts` table, and exits learning mode.
-  3. Before every normal inference the bot first checks `learned_facts` for a
-     fuzzy match so it can answer questions it has already been taught.
-"""
-
 import random
 import json
 import sqlite3
@@ -39,7 +20,7 @@ PACKAGES_INTENT_TAG = "inquire_packages"
 
 # If the model's top-class probability is below this value the bot considers
 # the question "unknown" and enters learning mode.
-CONFIDENCE_THRESHOLD = 0.85
+CONFIDENCE_THRESHOLD = 0.95
 
 # ---------------------------------------------------------------------------
 # Model + intents loading  (unchanged from original)
@@ -138,21 +119,29 @@ def fetch_tour_packages(user_input: str = "") -> tuple[str | None, bool]:
             if matched_keyword:
                 break
 
-        # ── LIST-ONLY mode ──────────────────────────────────────────────────────
-        # The user is asking about packages in general (no specific name, no
-        # specific detail type).  Return only a bullet list of package names.
-        if not matched_keyword and not wants_price and not wants_duration and not wants_details:
-            if not all_names:
-                return (
-                    "I'm sorry, I don't have any tour packages listed right now. "
-                    "Please check back later or contact our team directly.",
-                    True,
-                )
-            lines = ["Here are our available Sri Lanka tour packages:\n"]
-            for name in all_names:
-                lines.append(f"  • {name}")
-            lines.append("\nWould you like details, pricing, or duration for any of these?")
-            return "\n".join(lines), True
+       # ── LIST-ONLY mode ──────────────────────────────────────────────────────
+        LIST_KEYWORDS = ["what packages", "list", "available", "options", "show me"]
+        wants_list = any(kw in input_lower for kw in LIST_KEYWORDS)
+
+        # If we didn't find a specific package name...
+        if not matched_keyword:
+            # Check if they explicitly asked for the list of packages
+            if wants_list and not wants_price and not wants_duration and not wants_details:
+                if not all_names:
+                    return (
+                        "I'm sorry, I don't have any tour packages listed right now. "
+                        "Please check back later.",
+                        True,
+                    )
+                lines = ["Here are our available Sri Lanka tour packages:\n"]
+                for n in all_names:
+                    lines.append(f"  • {n}")
+                lines.append("\nWould you like details, pricing, or duration for any of these?")
+                return "\n".join(lines), True
+            else:
+                # They didn't ask for a list, and we don't recognize the package.
+                # Trigger the learning loop!
+                return None, False
 
         # ── SPECIFIC PACKAGE mode ───────────────────────────────────────────────
         # The user asked about a specific detail OR a specific package name.
@@ -314,11 +303,8 @@ while True:
         # --- Cancellation / validation guard ------------------------------------
         # If the user's reply looks like a question or a cancellation command,
         # abort learning mode and treat the input as a brand-new message.
-        cancel_words = {"cancel", "nevermind", "never mind", "stop"}
-        is_cancellation = (
-            "?" in sentence
-            or any(word in sentence.lower().split() for word in cancel_words)
-        )
+        cancel_words = {"cancel", "nevermind", "never mind", "stop", "quit"}
+        is_cancellation = any(word in sentence.lower().split() for word in cancel_words)
 
         if is_cancellation:
             is_learning      = False
