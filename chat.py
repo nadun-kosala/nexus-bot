@@ -1,429 +1,624 @@
+"""
+chat.py — Nexus Tourism Chatbot  (Enhanced)
+============================================
+3-Tier Architecture:
+  Tier 1 — Natural Language Interface  : Console I/O (this file)
+  Tier 2 — Inference Engine            : PyTorch neural net + rule-based NLP
+  Tier 3 — Knowledge Base              : SQLite (chatbot_knowledge.db)
+
+Enhancements over the original:
+  • Lemmatization-aware intent matching using NLTK WordNetLemmatizer
+  • Tiered confidence: HIGH (>= 0.85) / MEDIUM (>= 0.60) / LOW (< 0.60)
+  • Medium-confidence triggers a clarification rather than blind learning
+  • Learned-facts lookup runs BEFORE neural net inference (DB-first priority)
+  • Package queries support partial / keyword matching (e.g. "cultural" → Cultural Triangle Explorer)
+  • Improved fuzzy matching with combined keyword-overlap + SequenceMatcher scoring
+  • Learning-mode confirmation echoes the stored fact back to the user
+  • Graceful error handling on model/DB load with informative messages
+  • All state is module-level for clarity; no global keyword needed in functions
+
+Dependencies (minimum versions):
+  nltk   >= 3.9
+  numpy  >= 2.2
+  torch  >= 2.7
+"""
+
 import random
 import json
 import sqlite3
 import os
-import torch
-from difflib import SequenceMatcher
+import sys
 
-from model import NeuralNet
-from nltk_utils import bag_of_words, tokenize
+import torch
+import nltk
+from difflib import SequenceMatcher
+from nltk.stem import WordNetLemmatizer
+
+# ---------------------------------------------------------------------------
+# NLTK resource bootstrap
+# Download required corpora quietly on first run; no-ops if already present.
+# ---------------------------------------------------------------------------
+for _resource in ("punkt", "wordnet", "omw-1.4", "punkt_tab"):
+    try:
+        nltk.data.find(f"tokenizers/{_resource}" if _resource.startswith("punkt") else f"corpora/{_resource}")
+    except LookupError:
+        nltk.download(_resource, quiet=True)
+
+# Local project utilities (must live alongside this file)
+try:
+    from model import NeuralNet
+    from nltk_utils import bag_of_words, tokenize
+except ImportError as _e:
+    sys.exit(
+        f"[chat.py] ERROR: Could not import local modules — {_e}\n"
+        "Make sure model.py and nltk_utils.py are in the same directory."
+    )
 
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
 
-# Resolve the database path relative to this script so the bot works
-# regardless of the working directory it is launched from.
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chatbot_knowledge.db")
+INTENTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "intents.json")
+MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data.pth")
 
-# The intent tag that triggers a live database lookup instead of a JSON reply.
 PACKAGES_INTENT_TAG = "inquire_packages"
 
-# If the model's top-class probability is below this value the bot considers
-# the question "unknown" and enters learning mode.
-CONFIDENCE_THRESHOLD = 0.95
+# Confidence thresholds — tuned for a small intents.json vocabulary
+CONFIDENCE_HIGH   = 0.85   # Respond directly from intents / DB
+CONFIDENCE_MEDIUM = 0.60   # Ask for clarification before answering
+# Below CONFIDENCE_MEDIUM → enter learning mode
+
+FUZZY_PACKAGE_THRESHOLD = 0.55   # Lower than original to catch keyword-only input
+FUZZY_FACT_THRESHOLD    = 0.72   # Minimum similarity for learned-fact retrieval
+
+BOT_NAME = "Nexus"
+
+CANCEL_COMMANDS = frozenset({"cancel", "stop", "quit", "exit", "nevermind", "never mind", "skip"})
 
 # ---------------------------------------------------------------------------
-# Model + intents loading  (unchanged from original)
+# NLP helpers
 # ---------------------------------------------------------------------------
 
-device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+_lemmatizer = WordNetLemmatizer()
 
-with open('intents.json', 'r') as f:
-    intents = json.load(f)
 
-FILE = "data.pth"
-data = torch.load(FILE, weights_only=False)
+def lemmatize_sentence(sentence: str) -> list[str]:
+    """
+    Tokenise and lemmatize a sentence using NLTK.
 
-input_size   = data["input_size"]
-hidden_size  = data["hidden_size"]
-output_size  = data["output_size"]
-all_words    = data["all_words"]
-tags         = data["tags"]
-model_state  = data["model_state"]
+    Lemmatization reduces inflected words to their base form
+    (e.g. "running" → "run", "packages" → "package"), improving
+    intent matching when the user's phrasing differs slightly
+    from the training patterns.
+
+    Args:
+        sentence: Raw user input string.
+
+    Returns:
+        List of lowercase lemmatized tokens.
+    """
+    tokens = nltk.word_tokenize(sentence.lower())
+    return [_lemmatizer.lemmatize(t) for t in tokens]
+
+
+def lemmatized_bag_of_words(sentence: str, all_words: list[str]) -> "numpy.ndarray":
+    """
+    Build a bag-of-words vector using lemmatized tokens.
+
+    This wraps the project's existing bag_of_words() from nltk_utils,
+    but passes lemmatized tokens instead of raw ones so the neural net
+    sees the same word forms it was trained on.
+
+    Args:
+        sentence:  Raw user input.
+        all_words: Vocabulary list from the trained model.
+
+    Returns:
+        NumPy float32 array of shape (len(all_words),).
+    """
+    # Use the project tokenizer first, then lemmatize
+    tokens = tokenize(sentence)
+    lemmatized = [_lemmatizer.lemmatize(t.lower()) for t in tokens]
+    return bag_of_words(lemmatized, all_words)
+
+
+# ---------------------------------------------------------------------------
+# Model loading
+# ---------------------------------------------------------------------------
+
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+# Load intents
+try:
+    with open(INTENTS_PATH, "r", encoding="utf-8") as _f:
+        intents = json.load(_f)
+except FileNotFoundError:
+    sys.exit(f"[chat.py] ERROR: intents.json not found at {INTENTS_PATH}")
+
+# Load trained model checkpoint
+try:
+    _data = torch.load(MODEL_PATH, weights_only=False, map_location=device)
+except FileNotFoundError:
+    sys.exit(
+        f"[chat.py] ERROR: Model file 'data.pth' not found at {MODEL_PATH}.\n"
+        "Run train.py first to generate the model."
+    )
+
+input_size  = _data["input_size"]
+hidden_size = _data["hidden_size"]
+output_size = _data["output_size"]
+all_words   = _data["all_words"]
+tags        = _data["tags"]
 
 model = NeuralNet(input_size, hidden_size, output_size).to(device)
-model.load_state_dict(model_state)
+model.load_state_dict(_data["model_state"])
 model.eval()
 
 # ---------------------------------------------------------------------------
 # Database helpers
 # ---------------------------------------------------------------------------
 
-def fuzzy_match_package_name(user_input: str, all_packages: list[str], threshold: float = 0.6) -> str | None:
-    """
-    Use difflib.SequenceMatcher to find the best package name match.
+def _get_connection() -> sqlite3.Connection:
+    """Open and return a SQLite connection with row factory set."""
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
 
-    Resilient to minor user typos and phrasing variations. Returns the closest
-    match only if the similarity ratio exceeds the threshold; otherwise returns
-    None to allow the learning loop to activate.
+
+def fuzzy_score(a: str, b: str) -> float:
+    """Combined keyword-overlap + sequence-similarity score between two strings."""
+    a_lower, b_lower = a.lower(), b.lower()
+
+    # Keyword overlap component (Jaccard-style)
+    words_a = set(a_lower.split())
+    words_b = set(b_lower.split())
+    if words_a and words_b:
+        overlap = len(words_a & words_b) / max(len(words_a), len(words_b))
+    else:
+        overlap = 0.0
+
+    # Sequence similarity component
+    seq_sim = SequenceMatcher(None, a_lower, b_lower).ratio()
+
+    # Weighted combination: keyword overlap is more robust for short queries
+    return 0.55 * overlap + 0.45 * seq_sim
+
+
+def fuzzy_match_package(user_input: str, package_names: list[str], threshold: float = FUZZY_PACKAGE_THRESHOLD) -> str | None:
+    """
+    Find the best-matching tour package name for a user query.
+
+    Uses a combined keyword-overlap + sequence-similarity score that is
+    more resilient to partial queries (e.g. "cultural" matching
+    "Cultural Triangle Explorer") than pure sequence matching.
+
+    Also checks whether any individual word in the user input is a
+    substring of a package name, which handles short keyword queries.
 
     Args:
-        user_input:  The raw user input (lowercased for comparison).
-        all_packages: List of available package names.
-        threshold:   Minimum similarity ratio (0.0 to 1.0) required for a match.
-                     Default 0.6 means 60% character sequence overlap.
+        user_input:    Lowercased user message.
+        package_names: List of package names from the database.
+        threshold:     Minimum score (0–1) for a match to be accepted.
 
     Returns:
-        The best-matching package name, or None if no match exceeds threshold.
+        Best-matching package name, or None if no match exceeds threshold.
     """
-    best_match: str | None = None
-    best_ratio = 0.0
+    best_name  = None
+    best_score = 0.0
 
-    for package in all_packages:
-        ratio = SequenceMatcher(None, user_input.lower(), package.lower()).ratio()
-        if ratio > best_ratio:
-            best_ratio = ratio
-            best_match = package
+    input_lower = user_input.lower()
+    input_words = [w for w in input_lower.split() if len(w) > 3]  # ignore stop words
 
-    return best_match if best_ratio >= threshold else None
+    for name in package_names:
+        name_lower = name.lower()
+
+        score = fuzzy_score(input_lower, name_lower)
+
+        # Bonus: any meaningful input word is a substring of the package name
+        for word in input_words:
+            if word in name_lower:
+                score = min(1.0, score + 0.20)
+                break
+
+        if score > best_score:
+            best_score = score
+            best_name  = name
+
+    return best_name if best_score >= threshold else None
 
 
 def fetch_tour_packages(user_input: str = "") -> tuple[str | None, bool]:
     """
-    Query the tour_packages table and return a granular, context-aware response.
+    Query tour_packages and return a context-aware, granular response.
 
-    Architecture:
-    1. **List-only mode**: If the user explicitly requests a list (e.g., "what
-       packages", "list", "available") WITHOUT asking for a specific detail,
-       return a bullet list of package names only.
-
-    2. **Fuzzy package matching**: If a specific package is implied, use fuzzy
-       matching (difflib) to locate the best candidate. If no fuzzy match is
-       found above the similarity threshold, trigger the learning loop.
-
-    3. **Granular detail modes** (once a package is matched):
-       - **Price mode**: Return only the price.
-       - **Duration mode**: Return only the duration.
-       - **Full details mode** (default): Return all fields.
-
-    Args:
-        user_input: The raw user message, used for keyword extraction and
-                    package name matching.
+    Response modes (selected by keyword detection):
+      • LIST mode   — user wants all packages listed
+      • PRICE mode  — user wants the cost of a specific package
+      • DURATION mode — user wants how long a package is
+      • DETAILS mode — user wants full information
+      • DEFAULT     — full details (fallback when package is named but no detail keyword)
 
     Returns:
-        A (response_text, matched) tuple where:
-        - response_text: The formatted reply string, or None to signal learning
-          loop activation.
-        - matched: True if a package was found; False to trigger learning mode.
+        (response_text, success):
+          response_text  — formatted reply, or None to trigger learning mode
+          success        — False signals the calling loop to enter learning mode
     """
-    connection = None
+    conn = None
     try:
-        connection = sqlite3.connect(DB_PATH)
-        cursor = connection.cursor()
+        conn = _get_connection()
+        cur  = conn.cursor()
 
         input_lower = user_input.lower()
 
-        # ── Keyword definitions ─────────────────────────────────────────────
-        PRICE_KEYWORDS    = ["price", "cost", "how much"]
-        DURATION_KEYWORDS = ["duration", "how long", "days"]
-        DETAIL_KEYWORDS   = ["details", "tell me about", "full"]
-        LIST_KEYWORDS     = ["what packages", "list", "available", "options", "show me"]
+        # ── Keyword flags ────────────────────────────────────────────────────
+        PRICE_KW    = ["price", "cost", "how much", "fee", "rate", "usd", "$"]
+        DURATION_KW = ["duration", "how long", "days", "nights", "length", "long"]
+        DETAILS_KW  = ["details", "tell me about", "full", "describe", "info", "information"]
+        LIST_KW     = ["what packages", "list", "available", "options", "show", "all tours",
+                       "what tours", "packages do you have", "what trips"]
 
-        wants_price    = any(kw in input_lower for kw in PRICE_KEYWORDS)
-        wants_duration = any(kw in input_lower for kw in DURATION_KEYWORDS)
-        wants_details  = any(kw in input_lower for kw in DETAIL_KEYWORDS)
-        wants_list     = any(kw in input_lower for kw in LIST_KEYWORDS)
+        wants_price    = any(kw in input_lower for kw in PRICE_KW)
+        wants_duration = any(kw in input_lower for kw in DURATION_KW)
+        wants_details  = any(kw in input_lower for kw in DETAILS_KW)
+        wants_list     = any(kw in input_lower for kw in LIST_KW)
 
-        # ── Fetch all available packages from database ───────────────────────
-        cursor.execute("SELECT package_name FROM tour_packages")
-        all_names = [row[0] for row in cursor.fetchall()]
+        # ── Fetch all package names ──────────────────────────────────────────
+        cur.execute("SELECT package_name FROM tour_packages")
+        all_names = [row["package_name"] for row in cur.fetchall()]
 
         if not all_names:
             return (
-                "I'm sorry, I don't have any tour packages listed right now. "
-                "Please check back later.",
+                "I'm sorry — there are no tour packages in the system right now. "
+                "Please check back soon!",
                 True,
             )
 
-        # ── LIST-ONLY MODE ──────────────────────────────────────────────────
-        # If the user explicitly asks for a list AND no specific detail keyword
-        # is present, return the list of packages without matching a specific one.
+        # ── LIST MODE ────────────────────────────────────────────────────────
         if wants_list and not wants_price and not wants_duration and not wants_details:
             lines = ["Here are our available Sri Lanka tour packages:\n"]
-            for n in all_names:
-                lines.append(f"  • {n}")
-            lines.append("\nWould you like details, pricing, or duration for any of these?")
+            for name in all_names:
+                lines.append(f"  • {name}")
+            lines.append(
+                "\nAsk me for the price, duration, or full details of any package!"
+            )
             return "\n".join(lines), True
 
-        # ── FUZZY PACKAGE MATCHING ──────────────────────────────────────────
-        # Try to match a specific package name using fuzzy matching.
-        # If no match is found, trigger the learning loop (return None, False).
-        matched_package = fuzzy_match_package_name(input_lower, all_names, threshold=0.6)
+        # ── FUZZY PACKAGE MATCHING ───────────────────────────────────────────
+        matched_name = fuzzy_match_package(input_lower, all_names)
 
-        if not matched_package:
-            # No package identified in the user's input.
-            # If they asked about tours but not a specific package, learn it.
+        if not matched_name:
+            # No specific package identified — enter learning mode
             return None, False
 
-        # ── SPECIFIC PACKAGE FOUND ──────────────────────────────────────────
-        cursor.execute(
+        # ── Fetch full row for matched package ───────────────────────────────
+        cur.execute(
             "SELECT package_name, duration, price_usd, description "
             "FROM tour_packages WHERE package_name = ?",
-            (matched_package,),
+            (matched_name,),
         )
-        row = cursor.fetchone()
+        row = cur.fetchone()
 
         if not row:
-            # Fuzzy match found a name but the DB query failed (shouldn't happen).
             return None, False
 
-        name, duration, price, description = row
+        name        = row["package_name"]
+        duration    = row["duration"]
+        price       = row["price_usd"]
+        description = row["description"]
 
-        # ── GRANULAR RESPONSE ───────────────────────────────────────────────
-        if wants_price:
-            return f"The {name} package costs USD ${price:,.2f} per person.", True
+        # ── Granular responses ───────────────────────────────────────────────
+        if wants_price and not wants_duration:
+            return f"The **{name}** package is priced at USD ${price:,.2f} per person.", True
 
-        if wants_duration:
-            return f"The {name} package lasts {duration}.", True
+        if wants_duration and not wants_price:
+            return f"The **{name}** package lasts {duration}.", True
 
-        if wants_details:
-            response = (
-                f"Here are the full details for the '{name}' package:\n"
-                f"  • Duration    : {duration}\n"
-                f"  • Price       : USD ${price:,.2f} per person\n"
-                f"  • Description : {description}\n"
-                f"Would you like to book this package or need anything else?"
-            )
-            return response, True
-
-        # ── DEFAULT: Full details ───────────────────────────────────────────
+        # Full / default response
         response = (
-            f"Here are the details for the '{name}' package:\n"
+            f"Here are the details for '{name}':\n"
             f"  • Duration    : {duration}\n"
             f"  • Price       : USD ${price:,.2f} per person\n"
-            f"  • Description : {description}\n"
-            f"Would you like to book this package or need anything else?"
+            f"  • Description : {description}\n\n"
+            f"Would you like to book this package, or can I help with anything else?"
         )
         return response, True
 
-    except sqlite3.Error as db_error:
-        print(f"[chat.py] Database error in fetch_tour_packages: {db_error}")
+    except sqlite3.Error as err:
+        print(f"[chat.py] DB error in fetch_tour_packages: {err}")
         return (
-            "I'm having trouble retrieving tour information right now. "
-            "Please try again in a moment.",
-            True,   # DB error is not a 'missing package'; don't enter learning mode
+            "I'm having trouble fetching tour data right now. Please try again shortly.",
+            True,
         )
-
     finally:
-        if connection:
-            connection.close()
+        if conn:
+            conn.close()
 
 
 def save_learned_fact(question: str, answer: str) -> None:
     """
-    Persist a newly learned Q&A pair into the `learned_facts` table.
+    Persist a new Q&A pair into the learned_facts table.
+
+    Prevents exact-duplicate questions by checking before inserting,
+    so repeated teaching doesn't bloat the database.
 
     Args:
-        question: The user's original question that the model could not answer.
-        answer:   The user-supplied answer, which becomes the bot's new knowledge.
+        question: The user's original utterance that the bot couldn't answer.
+        answer:   The user-provided answer that will become the bot's response.
     """
-    connection = None
+    conn = None
     try:
-        connection = sqlite3.connect(DB_PATH)
-        cursor = connection.cursor()
-        cursor.execute(
-            "INSERT INTO learned_facts (user_question, bot_answer) VALUES (?, ?)",
-            (question.strip(), answer.strip()),
+        conn = _get_connection()
+        cur  = conn.cursor()
+
+        # Idempotency guard — skip if this exact question is already stored
+        cur.execute(
+            "SELECT id FROM learned_facts WHERE LOWER(user_question) = LOWER(?)",
+            (question.strip(),),
         )
-        connection.commit()
-        print(f"[chat.py] Saved learned fact — Q: '{question}' | A: '{answer}'")
-    except sqlite3.Error as db_error:
-        print(f"[chat.py] Database error in save_learned_fact: {db_error}")
+        if cur.fetchone():
+            # Update the answer instead of inserting a duplicate
+            cur.execute(
+                "UPDATE learned_facts SET bot_answer = ? WHERE LOWER(user_question) = LOWER(?)",
+                (answer.strip(), question.strip()),
+            )
+            print(f"[chat.py] Updated existing fact — Q: '{question}'")
+        else:
+            cur.execute(
+                "INSERT INTO learned_facts (user_question, bot_answer) VALUES (?, ?)",
+                (question.strip(), answer.strip()),
+            )
+            print(f"[chat.py] Saved new fact — Q: '{question}' | A: '{answer}'")
+
+        conn.commit()
+
+    except sqlite3.Error as err:
+        print(f"[chat.py] DB error in save_learned_fact: {err}")
     finally:
-        if connection:
-            connection.close()
+        if conn:
+            conn.close()
 
 
 def lookup_learned_fact(question: str) -> str | None:
     """
-    Search `learned_facts` for a previously learned answer that matches the
-    user's question. Uses a combination of:
-    - Keyword overlap heuristic (word-set intersection) for simple rephrasing.
-    - Fuzzy matching (difflib) for typos and phrasing variations.
+    Search learned_facts for a previously stored answer that matches
+    the user's question, using a combined keyword-overlap and fuzzy score.
 
-    This makes the bot resilient to slight variations in how users rephrase
-    previously asked questions.
+    Two-stage approach:
+      1. Keyword overlap (word-set intersection) — fast, handles rephrasing.
+      2. SequenceMatcher fallback — catches near-identical sentences with typos.
 
     Args:
-        question: The raw user input to search against stored questions.
+        question: Raw user input to match against stored questions.
 
     Returns:
-        The saved answer string if a match is found, otherwise None.
+        The best matching answer string, or None if nothing exceeds the threshold.
     """
-    connection = None
+    conn = None
     try:
-        connection = sqlite3.connect(DB_PATH)
-        cursor = connection.cursor()
+        conn = _get_connection()
+        cur  = conn.cursor()
 
-        cursor.execute(
-            "SELECT user_question, bot_answer FROM learned_facts"
-        )
-        rows = cursor.fetchall()
+        cur.execute("SELECT user_question, bot_answer FROM learned_facts")
+        rows = cur.fetchall()
 
         if not rows:
             return None
 
-        question_lower = question.lower()
-        best_match_answer = None
-        best_score = 0.0
+        best_answer = None
+        best_score  = 0.0
 
-        for stored_q, stored_a in rows:
-            stored_q_lower = stored_q.lower()
+        for row in rows:
+            stored_q = row["user_question"]
+            stored_a = row["bot_answer"]
 
-            # --- Keyword overlap scoring ---
-            stored_words = set(stored_q_lower.split())
-            input_words  = set(question_lower.split())
-            keyword_overlap = len(stored_words & input_words)
+            score = fuzzy_score(question, stored_q)
 
-            # Require at least 2 words to overlap for keyword-based match.
-            if keyword_overlap >= 2:
-                # Score based on overlap ratio to the stored question
-                score = keyword_overlap / len(stored_words) if stored_words else 0.0
-                if score > best_score:
-                    best_score = score
-                    best_match_answer = stored_a
-                continue
+            if score > best_score:
+                best_score  = score
+                best_answer = stored_a
 
-            # --- Fuzzy matching fallback ---
-            # If keyword overlap isn't enough, check sequence similarity.
-            fuzzy_score = SequenceMatcher(None, question_lower, stored_q_lower).ratio()
-            if fuzzy_score > 0.75 and fuzzy_score > best_score:
-                # 75% similarity indicates a likely rephrase or typo match.
-                best_score = fuzzy_score
-                best_match_answer = stored_a
+        return best_answer if best_score >= FUZZY_FACT_THRESHOLD else None
 
-        return best_match_answer
-
-    except sqlite3.Error as db_error:
-        print(f"[chat.py] Database error in lookup_learned_fact: {db_error}")
+    except sqlite3.Error as err:
+        print(f"[chat.py] DB error in lookup_learned_fact: {err}")
         return None
     finally:
-        if connection:
-            connection.close()
+        if conn:
+            conn.close()
 
 
 # ---------------------------------------------------------------------------
-# Inference loop
+# Inference helper
 # ---------------------------------------------------------------------------
 
-bot_name = "Nexus"
+def run_model(sentence: str) -> tuple[str, float]:
+    """
+    Tokenise, vectorise (lemmatized BoW), and run the neural net.
 
-# --- Self-Learning State ---
-# is_learning  : True when the bot is waiting for the user to supply an answer.
-# pending_question : The original user utterance that triggered learning mode.
-is_learning      = False
-pending_question = ""
+    Args:
+        sentence: Raw user input string.
 
-print("Let's chat! (type 'quit' to exit)")
+    Returns:
+        (predicted_tag, confidence_probability) tuple.
+    """
+    import numpy as np  # local import keeps top-level imports minimal
 
-while True:
-    sentence = input("You: ")
-    if sentence == "quit":
-        break
+    X = lemmatized_bag_of_words(sentence, all_words)
+    X = torch.from_numpy(X.reshape(1, -1)).float().to(device)
 
-    # -----------------------------------------------------------------------
-    # LEARNING MODE — Capture the answer on the very next user turn
-    # -----------------------------------------------------------------------
-    if is_learning:
-        # --- Cancellation guard ------------------------------------------------
-        # Only abort the learning loop if the user explicitly types a command
-        # like "cancel", "stop", or "quit". Otherwise, treat the input as the
-        # answer to be learned.
-        CANCEL_COMMANDS = {"cancel", "stop", "quit", "nevermind", "never mind"}
-        user_words = sentence.lower().split()
-        is_cancellation = any(cmd in user_words for cmd in CANCEL_COMMANDS)
+    with torch.no_grad():
+        output = model(X)
+        probs  = torch.softmax(output, dim=1)
+        conf, predicted = torch.max(probs, dim=1)
 
-        if is_cancellation:
-            is_learning      = False
-            pending_question = ""
-            print(f"{bot_name}: No problem! Let me try to help you with something else.")
-            # Fall through to normal inference below (no `continue`)
-        else:
-            # The user's current input IS the answer to `pending_question`.
-            save_learned_fact(pending_question, sentence)
+    tag  = tags[predicted.item()]
+    prob = conf.item()
+    return tag, prob
 
-            # Reset learning state
-            is_learning      = False
-            pending_question = ""
 
-            print(f"{bot_name}: Thank you! I've updated my knowledge base.")
-            continue   # Skip model inference for this turn
-        # ----
+# ---------------------------------------------------------------------------
+# Main chat loop
+# ---------------------------------------------------------------------------
 
-    # -----------------------------------------------------------------------
-    # LEARNED-FACTS LOOKUP — check DB before running the neural network
-    # -----------------------------------------------------------------------
-    learned_answer = lookup_learned_fact(sentence)
-    if learned_answer:
-        print(f"{bot_name}: {learned_answer}")
-        continue   # Skip model inference — we already have a stored answer
+def main() -> None:
+    """
+    Primary conversation loop for the Nexus chatbot.
 
-    # -----------------------------------------------------------------------
-    # NORMAL INFERENCE — Tokenise, vectorise, and run the model
-    # -----------------------------------------------------------------------
-    tokenised = tokenize(sentence)
-    X = bag_of_words(tokenised, all_words)
-    X = X.reshape(1, X.shape[0])
-    X = torch.from_numpy(X)
+    State machine:
+      NORMAL     → run model, check learned facts, respond
+      LEARNING   → capture next user turn as the answer to a pending question
+      CLARIFYING → (medium confidence) confirm intent before responding
+    """
+    print(f"\n{'='*55}")
+    print(f"  {BOT_NAME} — Sri Lanka Tourism Assistant")
+    print(f"  Type 'quit' or 'exit' to end the session.")
+    print(f"{'='*55}\n")
 
-    # Run the neural network
-    output = model(X)
-    _, predicted = torch.max(output, dim=1)
-    tag = tags[predicted.item()]
+    # --- Conversation state ---
+    is_learning      : bool = False
+    pending_question : str  = ""
+    is_clarifying    : bool = False
+    clarify_tag      : str  = ""
+    clarify_sentence : str  = ""
 
-    probs = torch.softmax(output, dim=1)
-    prob  = probs[0][predicted.item()]
+    while True:
+        try:
+            sentence = input("You: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print(f"\n{BOT_NAME}: Goodbye! Have a wonderful trip. 🌴")
+            break
 
-    # -----------------------------------------------------------------------
-    # RESPONSE GENERATION
-    # -----------------------------------------------------------------------
-    if prob.item() > CONFIDENCE_THRESHOLD:
+        if not sentence:
+            continue
 
-        # --------------------------------------------------------------------
-        # DATABASE INTERCEPT
-        # If the model predicts `inquire_packages`, bypass the JSON file
-        # and fetch live data from chatbot_knowledge.db instead.
-        # fetch_tour_packages returns a (response, matched) tuple.
-        # When matched=False the requested package does not exist in the DB
-        # and we must fall through to the learning loop (treated as low
-        # confidence) rather than showing a misleading package list.
-        # --------------------------------------------------------------------
-        if tag == PACKAGES_INTENT_TAG:
-            response, matched = fetch_tour_packages(sentence)
+        if sentence.lower() in {"quit", "exit", "bye", "goodbye"}:
+            print(f"{BOT_NAME}: Goodbye! Hope to see you again soon. 🌴")
+            break
 
-            if matched:
-                # A valid response was built — display it and move on.
-                print(f"{bot_name}: {response}")
+        # ===================================================================
+        # STATE: CLARIFICATION — user is confirming a medium-confidence guess
+        # ===================================================================
+        if is_clarifying:
+            positive = any(w in sentence.lower() for w in ["yes", "yeah", "yep", "correct", "right", "sure", "ok"])
+            negative = any(w in sentence.lower() for w in ["no", "nope", "not", "wrong", "incorrect"])
+
+            if positive:
+                # Treat the original sentence as a confirmed high-confidence hit
+                is_clarifying = False
+                # Re-run response generation for the confirmed tag
+                if clarify_tag == PACKAGES_INTENT_TAG:
+                    response, matched = fetch_tour_packages(clarify_sentence)
+                    if matched and response:
+                        print(f"{BOT_NAME}: {response}")
+                    else:
+                        is_learning      = True
+                        pending_question = clarify_sentence
+                        print(
+                            f"{BOT_NAME}: I don't have information on that package yet. "
+                            "Could you tell me about it so I can learn?"
+                        )
+                else:
+                    for intent in intents["intents"]:
+                        if intent["tag"] == clarify_tag:
+                            print(f"{BOT_NAME}: {random.choice(intent['responses'])}")
+                            break
+            elif negative:
+                is_clarifying    = False
+                clarify_tag      = ""
+                clarify_sentence = ""
+                print(f"{BOT_NAME}: Sorry about that! Could you rephrase your question?")
             else:
-                # The package the user mentioned is not in the database.
-                # Treat this identically to a low-confidence prediction and
-                # enter learning mode so the bot can acquire the knowledge.
-                is_learning      = True
-                pending_question = sentence
+                # Unclear confirmation — re-ask
+                print(f"{BOT_NAME}: I'm not sure if I understood. Did you mean something about '{clarify_tag.replace('_', ' ')}'? (yes/no)")
+            continue
+
+        # ===================================================================
+        # STATE: LEARNING — capture user's answer to an unknown question
+        # ===================================================================
+        if is_learning:
+            user_words     = set(sentence.lower().split())
+            is_cancellation = bool(user_words & CANCEL_COMMANDS)
+
+            if is_cancellation:
+                is_learning      = False
+                pending_question = ""
+                print(f"{BOT_NAME}: No problem! Feel free to ask me anything else.")
+                # Do NOT continue — fall through to normal inference below
+            else:
+                # Save and confirm
+                save_learned_fact(pending_question, sentence)
                 print(
-                    f"{bot_name}: I don't have information on that package yet. "
-                    "Could you tell me about it so I can learn?"
+                    f"{BOT_NAME}: Got it! I've learned:\n"
+                    f"  Q: {pending_question}\n"
+                    f"  A: {sentence}\n"
+                    f"I'll remember that for next time. 😊"
                 )
+                is_learning      = False
+                pending_question = ""
+                continue
 
-        # --------------------------------------------------------------------
-        # STANDARD JSON RESPONSE
-        # All other high-confidence intents are handled as before.
-        # --------------------------------------------------------------------
+        # ===================================================================
+        # LEARNED-FACTS LOOKUP — DB-first, before hitting the neural net
+        # ===================================================================
+        learned_answer = lookup_learned_fact(sentence)
+        if learned_answer:
+            print(f"{BOT_NAME}: {learned_answer}")
+            continue
+
+        # ===================================================================
+        # NEURAL NET INFERENCE
+        # ===================================================================
+        tag, prob = run_model(sentence)
+
+        # ── HIGH CONFIDENCE ──────────────────────────────────────────────────
+        if prob >= CONFIDENCE_HIGH:
+
+            # Database intercept for tour packages
+            if tag == PACKAGES_INTENT_TAG:
+                response, matched = fetch_tour_packages(sentence)
+
+                if matched and response:
+                    print(f"{BOT_NAME}: {response}")
+                else:
+                    is_learning      = True
+                    pending_question = sentence
+                    print(
+                        f"{BOT_NAME}: I don't have information on that specific package. "
+                        "Could you tell me about it so I can add it to my knowledge base?"
+                    )
+
+            # Standard intents response
+            else:
+                for intent in intents["intents"]:
+                    if intent["tag"] == tag:
+                        print(f"{BOT_NAME}: {random.choice(intent['responses'])}")
+                        break
+
+        # ── MEDIUM CONFIDENCE — ask for clarification ────────────────────────
+        elif prob >= CONFIDENCE_MEDIUM:
+            friendly_tag = tag.replace("_", " ")
+            print(
+                f"{BOT_NAME}: I think you're asking about '{friendly_tag}' — "
+                f"is that correct? (yes/no)"
+            )
+            is_clarifying    = True
+            clarify_tag      = tag
+            clarify_sentence = sentence
+
+        # ── LOW CONFIDENCE — enter learning mode ─────────────────────────────
         else:
-            for intent in intents["intents"]:
-                if tag == intent["tag"]:
-                    print(f"{bot_name}: {random.choice(intent['responses'])}")
+            is_learning      = True
+            pending_question = sentence
+            print(
+                f"{BOT_NAME}: I'm not sure how to answer that yet. "
+                "Could you tell me the correct answer so I can learn?"
+            )
 
-    else:
-        # --------------------------------------------------------------------
-        # LOW CONFIDENCE — Enter learning mode
-        # The model is unsure; ask the user to teach the bot the right answer.
-        # --------------------------------------------------------------------
-        is_learning      = True
-        pending_question = sentence
 
-        print(
-            f"{bot_name}: I don't have information on that yet. "
-            "Could you tell me the answer so I can learn?"
-        )
+# ---------------------------------------------------------------------------
+# Entry point
+# ---------------------------------------------------------------------------
+
+if __name__ == "__main__":
+    main()
