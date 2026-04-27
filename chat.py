@@ -1,21 +1,30 @@
 """
-chat.py — Nexus Tourism Chatbot  (Enhanced)
-============================================
+chat.py — Nexus Tourism Chatbot  (v3 — Multi-Table DB Edition)
+===============================================================
 3-Tier Architecture:
   Tier 1 — Natural Language Interface  : Console I/O (this file)
   Tier 2 — Inference Engine            : PyTorch neural net + rule-based NLP
   Tier 3 — Knowledge Base              : SQLite (chatbot_knowledge.db)
 
-Enhancements over the original:
-  • Lemmatization-aware intent matching using NLTK WordNetLemmatizer
-  • Tiered confidence: HIGH (>= 0.85) / MEDIUM (>= 0.60) / LOW (< 0.60)
-  • Medium-confidence triggers a clarification rather than blind learning
-  • Learned-facts lookup runs BEFORE neural net inference (DB-first priority)
-  • Package queries support partial / keyword matching (e.g. "cultural" → Cultural Triangle Explorer)
-  • Improved fuzzy matching with combined keyword-overlap + SequenceMatcher scoring
-  • Learning-mode confirmation echoes the stored fact back to the user
-  • Graceful error handling on model/DB load with informative messages
-  • All state is module-level for clarity; no global keyword needed in functions
+Database tables consumed:
+  tour_packages         — package catalogue (name, duration, price, category)
+  package_limitations   — min/max pax and travel type per package
+  package_itineraries   — day-by-day itinerary per package / travel type
+  bookings              — pending bookings created by users via the chat
+  company_context       — company info, certifications, social links
+  learned_facts         — Q&A pairs the bot learns at runtime
+
+Booking flow (conversational multi-step):
+  1. User expresses intent to book a package
+  2. Bot confirms the package and shows available travel types
+  3. Bot collects: name, email, phone, travel date, pax count, travel type, remarks
+  4. Bot shows a summary and asks for confirmation
+  5. On confirm → INSERT into bookings with status 'pending'
+
+Learning-mode guard:
+  Active learning is suppressed for questions about existing package data,
+  pricing, limitations, itineraries, and company info — those fields are
+  managed by admin, not learned via chat.
 
 Dependencies (minimum versions):
   nltk   >= 3.9
@@ -23,11 +32,14 @@ Dependencies (minimum versions):
   torch  >= 2.7
 """
 
+from __future__ import annotations
+
 import random
 import json
 import sqlite3
 import os
 import sys
+import re
 
 import torch
 import nltk
@@ -36,45 +48,62 @@ from nltk.stem import WordNetLemmatizer
 
 # ---------------------------------------------------------------------------
 # NLTK resource bootstrap
-# Download required corpora quietly on first run; no-ops if already present.
 # ---------------------------------------------------------------------------
-for _resource in ("punkt", "wordnet", "omw-1.4", "punkt_tab"):
+for _res in ("punkt", "wordnet", "omw-1.4", "punkt_tab"):
     try:
-        nltk.data.find(f"tokenizers/{_resource}" if _resource.startswith("punkt") else f"corpora/{_resource}")
+        nltk.data.find(
+            f"tokenizers/{_res}" if _res.startswith("punkt") else f"corpora/{_res}"
+        )
     except LookupError:
-        nltk.download(_resource, quiet=True)
+        nltk.download(_res, quiet=True)
 
-# Local project utilities (must live alongside this file)
+# Local project utilities
 try:
     from model import NeuralNet
     from nltk_utils import bag_of_words, tokenize
-except ImportError as _e:
+except ImportError as _ie:
     sys.exit(
-        f"[chat.py] ERROR: Could not import local modules — {_e}\n"
-        "Make sure model.py and nltk_utils.py are in the same directory."
+        f"[chat.py] ERROR: Could not import local modules — {_ie}\n"
+        "Ensure model.py and nltk_utils.py are in the same directory as chat.py."
     )
 
 # ---------------------------------------------------------------------------
-# Constants
+# Paths & constants
 # ---------------------------------------------------------------------------
 
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "database/chatbot_knowledge.db")
-INTENTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "intents.json")
-MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data.pth")
+_HERE = os.path.dirname(os.path.abspath(__file__))
 
-PACKAGES_INTENT_TAG = "tour_packages"
+DB_PATH      = os.path.join(_HERE, "database", "chatbot_knowledge.db")
+INTENTS_PATH = os.path.join(_HERE, "intents.json")
+MODEL_PATH   = os.path.join(_HERE, "data.pth")
 
-# Confidence thresholds — tuned for a small intents.json vocabulary
-CONFIDENCE_HIGH   = 0.85   # Respond directly from intents / DB
-CONFIDENCE_MEDIUM = 0.60   # Ask for clarification before answering
-# Below CONFIDENCE_MEDIUM → enter learning mode
+PACKAGES_TAG = "tour_packages"   # intents.json tag for package inquiries
+COMPANY_TAG  = "company_info"    # intents.json tag for company inquiries
+BOOKING_TAG  = "book_package"    # intents.json tag for booking intent
 
-FUZZY_PACKAGE_THRESHOLD = 0.55   # Lower than original to catch keyword-only input
-FUZZY_FACT_THRESHOLD    = 0.72   # Minimum similarity for learned-fact retrieval
+CONFIDENCE_HIGH   = 0.85
+CONFIDENCE_MEDIUM = 0.60
+
+FUZZY_PKG_THRESHOLD  = 0.50   # permissive — supports partial name queries
+FUZZY_FACT_THRESHOLD = 0.72
 
 BOT_NAME = "Nexus"
 
-CANCEL_COMMANDS = frozenset({"cancel", "stop", "quit", "exit", "nevermind", "never mind", "skip"})
+CANCEL_WORDS = frozenset(
+    {"cancel", "stop", "exit", "nevermind", "never mind", "skip", "abort", "quit"}
+)
+
+# Intents / keywords that map to admin-managed DB data.
+# These must NEVER trigger the learning loop.
+ADMIN_DATA_TAGS = frozenset({PACKAGES_TAG, COMPANY_TAG, BOOKING_TAG})
+
+ADMIN_DATA_KEYWORDS = [
+    "price", "cost", "how much", "duration", "how long", "days", "nights",
+    "package", "tour", "safari", "beach", "hill", "cultural", "wildlife",
+    "itinerary", "schedule", "limitation", "min", "max", "pax",
+    "travel type", "company", "certif", "facebook", "whatsapp",
+    "contact", "about us", "who are you",
+]
 
 # ---------------------------------------------------------------------------
 # NLP helpers
@@ -83,44 +112,31 @@ CANCEL_COMMANDS = frozenset({"cancel", "stop", "quit", "exit", "nevermind", "nev
 _lemmatizer = WordNetLemmatizer()
 
 
-def lemmatize_sentence(sentence: str) -> list[str]:
-    """
-    Tokenise and lemmatize a sentence using NLTK.
-
-    Lemmatization reduces inflected words to their base form
-    (e.g. "running" → "run", "packages" → "package"), improving
-    intent matching when the user's phrasing differs slightly
-    from the training patterns.
-
-    Args:
-        sentence: Raw user input string.
-
-    Returns:
-        List of lowercase lemmatized tokens.
-    """
-    tokens = nltk.word_tokenize(sentence.lower())
-    return [_lemmatizer.lemmatize(t) for t in tokens]
+def _lemmatize_tokens(tokens: list[str]) -> list[str]:
+    return [_lemmatizer.lemmatize(t.lower()) for t in tokens]
 
 
-def lemmatized_bag_of_words(sentence: str, all_words: list[str]) -> "numpy.ndarray":
-    """
-    Build a bag-of-words vector using lemmatized tokens.
+def lemmatized_bag_of_words(sentence: str, all_words: list[str]):
+    """Build a lemmatized bag-of-words vector for the neural net."""
+    tokens = _lemmatize_tokens(tokenize(sentence))
+    return bag_of_words(tokens, all_words)
 
-    This wraps the project's existing bag_of_words() from nltk_utils,
-    but passes lemmatized tokens instead of raw ones so the neural net
-    sees the same word forms it was trained on.
 
-    Args:
-        sentence:  Raw user input.
-        all_words: Vocabulary list from the trained model.
+def fuzzy_score(a: str, b: str) -> float:
+    """Combined Jaccard keyword-overlap + SequenceMatcher similarity (0–1)."""
+    al, bl = a.lower(), b.lower()
+    wa, wb = set(al.split()), set(bl.split())
+    overlap = len(wa & wb) / max(len(wa), len(wb), 1)
+    seq     = SequenceMatcher(None, al, bl).ratio()
+    return 0.55 * overlap + 0.45 * seq
 
-    Returns:
-        NumPy float32 array of shape (len(all_words),).
-    """
-    # Use the project tokenizer first, then lemmatize
-    tokens = tokenize(sentence)
-    lemmatized = [_lemmatizer.lemmatize(t.lower()) for t in tokens]
-    return bag_of_words(lemmatized, all_words)
+
+def is_admin_data_query(sentence: str, tag: str) -> bool:
+    """Return True when a low-confidence query targets admin-managed DB data."""
+    if tag in ADMIN_DATA_TAGS:
+        return True
+    sl = sentence.lower()
+    return any(kw in sl for kw in ADMIN_DATA_KEYWORDS)
 
 
 # ---------------------------------------------------------------------------
@@ -129,333 +145,680 @@ def lemmatized_bag_of_words(sentence: str, all_words: list[str]) -> "numpy.ndarr
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-# Load intents
 try:
     with open(INTENTS_PATH, "r", encoding="utf-8") as _f:
-        intents = json.load(_f)
+        intents_data = json.load(_f)
 except FileNotFoundError:
     sys.exit(f"[chat.py] ERROR: intents.json not found at {INTENTS_PATH}")
 
-# Load trained model checkpoint
 try:
-    _data = torch.load(MODEL_PATH, weights_only=False, map_location=device)
+    _ckpt = torch.load(MODEL_PATH, weights_only=False, map_location=device)
 except FileNotFoundError:
     sys.exit(
-        f"[chat.py] ERROR: Model file 'data.pth' not found at {MODEL_PATH}.\n"
+        f"[chat.py] ERROR: data.pth not found at {MODEL_PATH}.\n"
         "Run train.py first to generate the model."
     )
 
-input_size  = _data["input_size"]
-hidden_size = _data["hidden_size"]
-output_size = _data["output_size"]
-all_words   = _data["all_words"]
-tags        = _data["tags"]
+input_size  = _ckpt["input_size"]
+hidden_size = _ckpt["hidden_size"]
+output_size = _ckpt["output_size"]
+all_words   = _ckpt["all_words"]
+tags        = _ckpt["tags"]
 
 model = NeuralNet(input_size, hidden_size, output_size).to(device)
-model.load_state_dict(_data["model_state"])
+model.load_state_dict(_ckpt["model_state"])
 model.eval()
 
 # ---------------------------------------------------------------------------
-# Database helpers
+# DB connection helper
 # ---------------------------------------------------------------------------
 
-def _get_connection() -> sqlite3.Connection:
-    """Open and return a SQLite connection with row factory set."""
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    return conn
+def _conn() -> sqlite3.Connection:
+    """Open a SQLite connection with Row factory enabled."""
+    c = sqlite3.connect(DB_PATH)
+    c.row_factory = sqlite3.Row
+    return c
 
+# ---------------------------------------------------------------------------
+# Package helpers
+# ---------------------------------------------------------------------------
 
-def fuzzy_score(a: str, b: str) -> float:
-    """Combined keyword-overlap + sequence-similarity score between two strings."""
-    a_lower, b_lower = a.lower(), b.lower()
-
-    # Keyword overlap component (Jaccard-style)
-    words_a = set(a_lower.split())
-    words_b = set(b_lower.split())
-    if words_a and words_b:
-        overlap = len(words_a & words_b) / max(len(words_a), len(words_b))
-    else:
-        overlap = 0.0
-
-    # Sequence similarity component
-    seq_sim = SequenceMatcher(None, a_lower, b_lower).ratio()
-
-    # Weighted combination: keyword overlap is more robust for short queries
-    return 0.55 * overlap + 0.45 * seq_sim
-
-
-def fuzzy_match_package(user_input: str, package_names: list[str], threshold: float = FUZZY_PACKAGE_THRESHOLD) -> str | None:
-    """
-    Find the best-matching tour package name for a user query.
-
-    Uses a combined keyword-overlap + sequence-similarity score that is
-    more resilient to partial queries (e.g. "cultural" matching
-    "Cultural Triangle Explorer") than pure sequence matching.
-
-    Also checks whether any individual word in the user input is a
-    substring of a package name, which handles short keyword queries.
-
-    Args:
-        user_input:    Lowercased user message.
-        package_names: List of package names from the database.
-        threshold:     Minimum score (0–1) for a match to be accepted.
-
-    Returns:
-        Best-matching package name, or None if no match exceeds threshold.
-    """
-    best_name  = None
-    best_score = 0.0
-
-    input_lower = user_input.lower()
-    input_words = [w for w in input_lower.split() if len(w) > 3]  # ignore stop words
-
-    for name in package_names:
-        name_lower = name.lower()
-
-        score = fuzzy_score(input_lower, name_lower)
-
-        # Bonus: any meaningful input word is a substring of the package name
-        for word in input_words:
-            if word in name_lower:
-                score = min(1.0, score + 0.20)
-                break
-
-        if score > best_score:
-            best_score = score
-            best_name  = name
-
-    return best_name if best_score >= threshold else None
-
-
-def fetch_tour_packages(user_input: str = "") -> tuple[str | None, bool]:
-    """
-    Query tour_packages and return a context-aware, granular response.
-
-    Response modes (selected by keyword detection):
-      • LIST mode   — user wants all packages listed
-      • PRICE mode  — user wants the cost of a specific package
-      • DURATION mode — user wants how long a package is
-      • DETAILS mode — user wants full information
-      • DEFAULT     — full details (fallback when package is named but no detail keyword)
-
-    Returns:
-        (response_text, success):
-          response_text  — formatted reply, or None to trigger learning mode
-          success        — False signals the calling loop to enter learning mode
-    """
-    conn = None
+def _all_package_names() -> list[str]:
+    """Fetch all package names from the DB (used for fuzzy matching)."""
     try:
-        conn = _get_connection()
-        cur  = conn.cursor()
+        with _conn() as con:
+            rows = con.execute("SELECT package_name FROM tour_packages").fetchall()
+        return [r["package_name"] for r in rows]
+    except sqlite3.Error:
+        return []
 
-        input_lower = user_input.lower()
 
-        # ── Keyword flags ────────────────────────────────────────────────────
-        PRICE_KW    = ["price", "cost", "how much", "fee", "rate", "usd", "$"]
-        DURATION_KW = ["duration", "how long", "days", "nights", "length", "long"]
-        DETAILS_KW  = ["details", "tell me about", "full", "describe", "info", "information"]
-        LIST_KW     = ["what packages", "list", "available", "options", "show", "all tours",
-                       "what tours", "packages do you have", "what trips"]
+def fuzzy_match_package(user_input: str, threshold: float = FUZZY_PKG_THRESHOLD) -> str | None:
+    """
+    Match user input to the closest tour_packages.package_name.
 
-        wants_price    = any(kw in input_lower for kw in PRICE_KW)
-        wants_duration = any(kw in input_lower for kw in DURATION_KW)
-        wants_details  = any(kw in input_lower for kw in DETAILS_KW)
-        wants_list     = any(kw in input_lower for kw in LIST_KW)
+    Applies a substring bonus so short keyword queries like "safari",
+    "beach", or "cultural" reliably resolve to the correct package.
+    Returns None when no match exceeds the threshold.
+    """
+    names = _all_package_names()
+    if not names:
+        return None
 
-        # ── Fetch all package names ──────────────────────────────────────────
-        cur.execute("SELECT package_name FROM tour_packages")
-        all_names = [row["package_name"] for row in cur.fetchall()]
+    il    = user_input.lower()
+    words = [w for w in il.split() if len(w) > 3]
+    best_n, best_s = None, 0.0
 
-        if not all_names:
-            return (
-                "I'm sorry — there are no tour packages in the system right now. "
-                "Please check back soon!",
-                True,
-            )
+    for name in names:
+        nl    = name.lower()
+        score = fuzzy_score(il, nl)
+        # Bonus for any meaningful word that is a substring of the package name
+        for w in words:
+            if w in nl:
+                score = min(1.0, score + 0.22)
+                break
+        if score > best_s:
+            best_s, best_n = score, name
 
-        # ── LIST MODE ────────────────────────────────────────────────────────
-        if wants_list and not wants_price and not wants_duration and not wants_details:
-            lines = ["Here are our available Sri Lanka tour packages:\n"]
-            for name in all_names:
-                lines.append(f"  • {name}")
+    return best_n if best_s >= threshold else None
+
+
+def fetch_package_list() -> str:
+    """Return a formatted bullet list of all packages with category and price."""
+    try:
+        with _conn() as con:
+            rows = con.execute(
+                "SELECT package_name, category, duration, price_per_person "
+                "FROM tour_packages ORDER BY category"
+            ).fetchall()
+        if not rows:
+            return "I'm sorry, there are no tour packages available at the moment."
+        lines = ["Here are our available Sri Lanka tour packages:\n"]
+        for r in rows:
             lines.append(
-                "\nAsk me for the price, duration, or full details of any package!"
+                f"  • {r['package_name']}  [{r['category']}]"
+                f" — {r['duration']} | LKR {r['price_per_person']:,.2f}/person"
             )
-            return "\n".join(lines), True
+        lines.append("\nAsk me for details, itinerary, pricing, or group limitations for any package!")
+        return "\n".join(lines)
+    except sqlite3.Error as e:
+        return f"I had trouble fetching tour packages ({e}). Please try again."
 
-        # ── FUZZY PACKAGE MATCHING ───────────────────────────────────────────
-        matched_name = fuzzy_match_package(input_lower, all_names)
 
-        if not matched_name:
-            # No specific package identified — enter learning mode
-            return None, False
+def fetch_package_detail(name: str, user_input: str) -> str:
+    """
+    Return a context-aware response for a specific package.
 
-        # ── Fetch full row for matched package ───────────────────────────────
-        cur.execute(
-            "SELECT package_name, duration, price_per_person, brief_description "
-            "FROM tour_packages WHERE package_name = ?",
-            (matched_name,),
+    Detects which detail the user wants (price / duration / itinerary /
+    limitations / full) and queries the relevant table(s) accordingly.
+    Internal DB IDs are never exposed to the user.
+    """
+    il = user_input.lower()
+
+    wants_price    = any(k in il for k in ["price", "cost", "how much", "fee", "rate", "lkr"])
+    wants_duration = any(k in il for k in ["duration", "how long", "days", "nights", "length"])
+    wants_itin     = any(k in il for k in ["itinerary", "schedule", "day by day", "programme", "plan", "day"])
+    wants_limit    = any(k in il for k in [
+        "limitation", "limit", "min", "max", "pax", "group",
+        "person", "people", "travel type", "solo", "couple", "family"
+    ])
+
+    try:
+        with _conn() as con:
+            pkg = con.execute(
+                "SELECT id, package_name, duration, price_per_person, "
+                "brief_description, category "
+                "FROM tour_packages WHERE package_name = ?",
+                (name,)
+            ).fetchone()
+
+        if not pkg:
+            return (
+                f"I couldn't find details for '{name}'. "
+                "Try listing all packages or use a keyword like 'safari' or 'beach'."
+            )
+
+        pid      = pkg["id"]
+        pkg_name = pkg["package_name"]
+        duration = pkg["duration"]
+        price    = pkg["price_per_person"]
+        desc     = pkg["brief_description"]
+        category = pkg["category"]
+
+        # ── Price only ────────────────────────────────────────────────────
+        if wants_price and not wants_duration and not wants_itin and not wants_limit:
+            return f"The **{pkg_name}** package is priced at LKR {price:,.2f} per person."
+
+        # ── Duration only ─────────────────────────────────────────────────
+        if wants_duration and not wants_price and not wants_itin and not wants_limit:
+            return f"The **{pkg_name}** package lasts {duration}."
+
+        # ── Itinerary ─────────────────────────────────────────────────────
+        if wants_itin:
+            with _conn() as con:
+                rows = con.execute(
+                    "SELECT travel_type, itinerary_details "
+                    "FROM package_itineraries WHERE package_id = ?",
+                    (pid,)
+                ).fetchall()
+            if not rows:
+                return f"I don't have a detailed itinerary for '{pkg_name}' yet."
+            lines = [f"Itinerary for **{pkg_name}**:\n"]
+            for r in rows:
+                lines.append(f"  ▸ [{r['travel_type']}]\n{r['itinerary_details']}\n")
+            return "\n".join(lines)
+
+        # ── Group limitations ─────────────────────────────────────────────
+        if wants_limit:
+            with _conn() as con:
+                rows = con.execute(
+                    "SELECT travel_type, min_person_count, max_person_count "
+                    "FROM package_limitations WHERE package_id = ?",
+                    (pid,)
+                ).fetchall()
+            if not rows:
+                return f"I don't have group limitation details for '{pkg_name}' yet."
+            lines = [f"Group & travel-type options for **{pkg_name}**:\n"]
+            for r in rows:
+                mx = r["max_person_count"] if r["max_person_count"] else "unlimited"
+                lines.append(
+                    f"  • {r['travel_type']}: {r['min_person_count']}–{mx} person(s)"
+                )
+            return "\n".join(lines)
+
+        # ── Full details (default) ────────────────────────────────────────
+        with _conn() as con:
+            lims = con.execute(
+                "SELECT travel_type, min_person_count, max_person_count "
+                "FROM package_limitations WHERE package_id = ?",
+                (pid,)
+            ).fetchall()
+
+        lim_lines    = []
+        travel_types = []
+        for r in lims:
+            mx = r["max_person_count"] if r["max_person_count"] else "unlimited"
+            lim_lines.append(
+                f"    – {r['travel_type']}: {r['min_person_count']}–{mx} person(s)"
+            )
+            travel_types.append(r["travel_type"])
+
+        lim_text = "\n".join(lim_lines) if lim_lines else "    – Contact us for group details"
+        tt_text  = ", ".join(travel_types) if travel_types else "N/A"
+
+        return (
+            f"━━━ {pkg_name} ━━━\n"
+            f"  Category    : {category}\n"
+            f"  Duration    : {duration}\n"
+            f"  Price       : LKR {price:,.2f} per person\n"
+            f"  Description : {desc}\n"
+            f"  Travel Types: {tt_text}\n"
+            f"  Group Sizes :\n{lim_text}\n\n"
+            f"Would you like to see the itinerary, or shall I help you book this package?"
         )
-        row = cur.fetchone()
+
+    except sqlite3.Error as e:
+        return f"I had trouble fetching package details ({e}). Please try again."
+
+
+def handle_packages_intent(user_input: str) -> tuple[str, bool]:
+    """
+    Route a tour-package query to the correct fetch function.
+
+    Returns (response_text, should_learn).
+    should_learn is always False — package data is admin-managed.
+    """
+    il = user_input.lower()
+    wants_list = any(k in il for k in [
+        "list", "all", "show", "available", "options",
+        "what tours", "what packages", "what trips", "what do you have",
+        "packages do you have", "do you have",
+    ])
+
+    if wants_list:
+        return fetch_package_list(), False
+
+    matched = fuzzy_match_package(il)
+    if matched:
+        return fetch_package_detail(matched, user_input), False
+
+    # No specific package identified — helpful redirect, no learning
+    return (
+        "I'm not sure which package you mean. "
+        "Try asking me to 'list all packages', or use a keyword like "
+        "'safari', 'beach', 'cultural', or 'hill'.",
+        False,
+    )
+
+# ---------------------------------------------------------------------------
+# Company info helper
+# ---------------------------------------------------------------------------
+
+def fetch_company_info(user_input: str) -> str:
+    """
+    Return relevant company information from company_context.
+
+    Detects whether the user wants contact details, certifications,
+    or a general overview and tailors the response accordingly.
+    """
+    il = user_input.lower()
+    wants_contact = any(k in il for k in [
+        "contact", "phone", "whatsapp", "email", "reach",
+        "call", "facebook", "social", "message",
+    ])
+    wants_cert = any(k in il for k in [
+        "certif", "award", "accredit", "license", "registered",
+    ])
+
+    try:
+        with _conn() as con:
+            row = con.execute(
+                "SELECT company_name, company_description, certifications, "
+                "facebook_link, whatsapp_number, email "
+                "FROM company_context LIMIT 1"
+            ).fetchone()
 
         if not row:
-            return None, False
+            return (
+                "I don't have company information loaded yet. "
+                "Please contact us directly for assistance."
+            )
 
-        name        = row["package_name"]
-        duration    = row["duration"]
-        price       = row["price_per_person"]
-        description = row["brief_description"]
+        name  = row["company_name"]
+        desc  = row["company_description"]
+        certs = row["certifications"] or "N/A"
+        fb    = row["facebook_link"]   or "N/A"
+        wa    = row["whatsapp_number"] or "N/A"
+        mail  = row["email"]           or "N/A"
 
-        # ── Granular responses ───────────────────────────────────────────────
-        if wants_price and not wants_duration:
-            return f"The **{name}** package is priced at LKR {price:,.2f} per person.", True
+        if wants_contact:
+            return (
+                f"You can reach **{name}** through:\n"
+                f"  • WhatsApp : {wa}\n"
+                f"  • Email    : {mail}\n"
+                f"  • Facebook : {fb}"
+            )
 
-        if wants_duration and not wants_price:
-            return f"The **{name}** package lasts {duration}.", True
+        if wants_cert:
+            return f"**{name}** holds the following certifications:\n  {certs}"
 
-        # Full / default response
-        response = (
-            f"Here are the details for '{name}':\n"
-            f"  • Duration    : {duration}\n"
-            f"  • Price       : LKR {price:,.2f} per person\n"
-            f"  • Description : {description}\n\n"
-            f"Would you like to book this package, or can I help with anything else?"
-        )
-        return response, True
-
-    except sqlite3.Error as err:
-        print(f"[chat.py] DB error in fetch_tour_packages: {err}")
+        # General overview
         return (
-            "I'm having trouble fetching tour data right now. Please try again shortly.",
-            True,
+            f"━━━ About {name} ━━━\n"
+            f"{desc}\n\n"
+            f"  Certifications : {certs}\n"
+            f"  WhatsApp       : {wa}\n"
+            f"  Email          : {mail}\n"
+            f"  Facebook       : {fb}"
         )
-    finally:
-        if conn:
-            conn.close()
+
+    except sqlite3.Error as e:
+        return f"I had trouble fetching company information ({e}). Please try again."
+
+# ---------------------------------------------------------------------------
+# Booking flow
+# ---------------------------------------------------------------------------
+
+# Ordered list of fields to collect from the user
+_BOOKING_STEPS = [
+    "customer_name",
+    "email",
+    "phone_number",
+    "travel_date",
+    "pax_count",
+    "travel_type",
+    "remarks",
+]
+
+_BOOKING_PROMPTS: dict[str, str | None] = {
+    "customer_name": "What is your full name?",
+    "email":         "What is your email address?",
+    "phone_number":  "What is your phone number? (type 'skip' to leave blank)",
+    "travel_date":   "What is your preferred travel date? (format: YYYY-MM-DD, e.g. 2025-08-15)",
+    "pax_count":     "How many people will be travelling (including yourself)?",
+    "travel_type":   None,   # Built dynamically from package_limitations
+    "remarks":       "Any special requests or remarks? (type 'skip' to leave blank)",
+}
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_DATE_RE  = re.compile(r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
+
+
+def _get_travel_types(package_name: str) -> list[str]:
+    """Fetch distinct travel types for a package from package_limitations."""
+    try:
+        with _conn() as con:
+            pid_row = con.execute(
+                "SELECT id FROM tour_packages WHERE package_name = ?", (package_name,)
+            ).fetchone()
+            if not pid_row:
+                return []
+            rows = con.execute(
+                "SELECT DISTINCT travel_type FROM package_limitations WHERE package_id = ?",
+                (pid_row["id"],)
+            ).fetchall()
+        return [r["travel_type"] for r in rows]
+    except sqlite3.Error:
+        return []
+
+
+def _get_pax_limits(package_name: str, travel_type: str) -> tuple[int, int | None]:
+    """Return (min_pax, max_pax) for a package + travel_type combination."""
+    try:
+        with _conn() as con:
+            pid_row = con.execute(
+                "SELECT id FROM tour_packages WHERE package_name = ?", (package_name,)
+            ).fetchone()
+            if not pid_row:
+                return 1, None
+            row = con.execute(
+                "SELECT min_person_count, max_person_count "
+                "FROM package_limitations "
+                "WHERE package_id = ? AND travel_type = ?",
+                (pid_row["id"], travel_type)
+            ).fetchone()
+        if row:
+            return row["min_person_count"], row["max_person_count"]
+        return 1, None
+    except sqlite3.Error:
+        return 1, None
+
+
+def _save_booking(data: dict) -> bool:
+    """
+    Insert a confirmed booking into the bookings table with status 'pending'.
+    Returns True on success, False on any error.
+    """
+    try:
+        with _conn() as con:
+            pid_row = con.execute(
+                "SELECT id FROM tour_packages WHERE package_name = ?",
+                (data["package_name"],)
+            ).fetchone()
+            if not pid_row:
+                return False
+            con.execute(
+                """
+                INSERT INTO bookings
+                    (package_id, customer_name, email, phone_number,
+                     travel_date, pax_count, travel_type, remarks,
+                     admin_approval_status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+                """,
+                (
+                    pid_row["id"],
+                    data["customer_name"],
+                    data["email"],
+                    data.get("phone_number") or None,
+                    data["travel_date"],
+                    int(data["pax_count"]),
+                    data["travel_type"],
+                    data.get("remarks") or None,
+                ),
+            )
+            con.commit()
+        return True
+    except sqlite3.Error as e:
+        print(f"[chat.py] Booking save error: {e}")
+        return False
+
+
+def _booking_summary(data: dict) -> str:
+    return (
+        f"\n━━━ Booking Summary ━━━\n"
+        f"  Package     : {data['package_name']}\n"
+        f"  Name        : {data['customer_name']}\n"
+        f"  Email       : {data['email']}\n"
+        f"  Phone       : {data.get('phone_number') or 'N/A'}\n"
+        f"  Travel Date : {data['travel_date']}\n"
+        f"  Pax Count   : {data['pax_count']}\n"
+        f"  Travel Type : {data['travel_type']}\n"
+        f"  Remarks     : {data.get('remarks') or 'None'}\n"
+        f"━━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"Shall I confirm this booking? (yes / no)"
+    )
+
+
+def handle_booking_step(state: dict, user_input: str) -> tuple[str, dict]:
+    """
+    Advance the booking state machine by one step.
+
+    Booking state keys:
+      active           : bool — True while booking is in progress
+      awaiting_package : bool — True when we still need the user to name a package
+      package_name     : str  — resolved package name
+      current_step     : str  — field currently being collected
+      awaiting_confirm : bool — summary shown; waiting for yes/no
+      data             : dict — accumulated booking field values
+
+    Returns (bot_reply, updated_state).
+    """
+    il = user_input.strip()
+
+    # ── Cancellation ─────────────────────────────────────────────────────────
+    if il.lower() in CANCEL_WORDS:
+        return (
+            "Booking cancelled. Feel free to ask me anything else!",
+            {"active": False},
+        )
+
+    # ── Final confirmation ────────────────────────────────────────────────────
+    if state.get("awaiting_confirm"):
+        yes = any(w in il.lower() for w in ["yes", "yeah", "yep", "confirm", "ok", "sure"])
+        no  = any(w in il.lower() for w in ["no", "nope", "cancel", "wrong"])
+
+        if yes:
+            if _save_booking(state["data"]):
+                return (
+                    "✅ Your booking has been submitted and is awaiting admin approval.\n"
+                    "We'll contact you at the email address you provided. "
+                    "Thank you for choosing Nexus! 🌴",
+                    {"active": False},
+                )
+            else:
+                return (
+                    "❌ There was a problem saving your booking. "
+                    "Please try again or contact us directly.",
+                    {"active": False},
+                )
+        elif no:
+            return (
+                "Booking not confirmed. Would you like to start over?",
+                {"active": False},
+            )
+        else:
+            return "Please reply 'yes' to confirm or 'no' to cancel.", state
+
+    step = state["current_step"]
+    data = state["data"]
+
+    # ── Validate & store the current step's input ────────────────────────────
+
+    if step == "customer_name":
+        if len(il) < 2:
+            return "Please enter your full name (at least 2 characters).", state
+        data["customer_name"] = il
+
+    elif step == "email":
+        if not _EMAIL_RE.match(il):
+            return "That doesn't look like a valid email address. Please try again.", state
+        data["email"] = il
+
+    elif step == "phone_number":
+        data["phone_number"] = "" if il.lower() == "skip" else il
+
+    elif step == "travel_date":
+        if not _DATE_RE.match(il):
+            return (
+                "Please use the format YYYY-MM-DD (e.g. 2025-08-15).",
+                state,
+            )
+        data["travel_date"] = il
+
+    elif step == "pax_count":
+        if not il.isdigit() or int(il) < 1:
+            return "Please enter a valid number of travellers (e.g. 2).", state
+        pax = int(il)
+        # Validate against limitations if travel_type is already known
+        tt = data.get("travel_type")
+        if tt:
+            mn, mx = _get_pax_limits(data["package_name"], tt)
+            if pax < mn:
+                return f"This option requires at least {mn} person(s). Please enter a higher number.", state
+            if mx and pax > mx:
+                return f"This option allows a maximum of {mx} person(s). Please enter a lower number.", state
+        data["pax_count"] = pax
+
+    elif step == "travel_type":
+        valid = _get_travel_types(data["package_name"])
+        matched_tt = next((t for t in valid if t.lower() == il.lower()), None)
+        if not matched_tt:
+            types_str = ", ".join(valid) if valid else "N/A"
+            return (
+                f"Please choose one of the available travel types: {types_str}",
+                state,
+            )
+        data["travel_type"] = matched_tt
+        # Cross-validate pax if already collected
+        if "pax_count" in data:
+            mn, mx = _get_pax_limits(data["package_name"], matched_tt)
+            if data["pax_count"] < mn or (mx and data["pax_count"] > mx):
+                mx_str = "unlimited" if not mx else str(mx)
+                return (
+                    f"The '{matched_tt}' option requires {mn}–{mx_str} persons, "
+                    f"but you entered {data['pax_count']}.\n"
+                    "Please restart the booking with the correct group size.",
+                    {"active": False},
+                )
+
+    elif step == "remarks":
+        data["remarks"] = "" if il.lower() == "skip" else il
+
+    # ── Advance to the next step ──────────────────────────────────────────────
+    current_idx = _BOOKING_STEPS.index(step)
+
+    for next_step in _BOOKING_STEPS[current_idx + 1:]:
+        if next_step == "travel_type":
+            valid = _get_travel_types(data["package_name"])
+            if not valid:
+                # No limitations recorded; default to 'standard' and skip
+                data["travel_type"] = "standard"
+                continue
+            types_str = " / ".join(valid)
+            prompt    = f"What travel type would you prefer? Options: {types_str}"
+        else:
+            prompt = _BOOKING_PROMPTS[next_step]
+
+        state["current_step"] = next_step
+        state["data"]         = data
+        return prompt, state
+
+    # ── All steps collected — show confirmation summary ───────────────────────
+    state["data"]             = data
+    state["awaiting_confirm"] = True
+    return _booking_summary(data), state
+
+
+def start_booking_flow(user_input: str) -> tuple[str, dict]:
+    """
+    Initialise a booking flow from a booking-intent trigger.
+
+    Tries to resolve a package name from the user's input.
+    If found, starts collecting data immediately.
+    If not, presents the package list and waits.
+    """
+    matched = fuzzy_match_package(user_input)
+
+    if not matched:
+        names    = _all_package_names()
+        pkg_list = "\n".join(f"  • {n}" for n in names) if names else "  (none available)"
+        return (
+            f"I'd love to help you book! Which package are you interested in?\n{pkg_list}",
+            {"active": True, "awaiting_package": True, "data": {}},
+        )
+
+    travel_types = _get_travel_types(matched)
+    tt_info      = ", ".join(travel_types) if travel_types else "standard"
+
+    state = {
+        "active":           True,
+        "awaiting_package": False,
+        "package_name":     matched,
+        "current_step":     "customer_name",
+        "awaiting_confirm": False,
+        "data":             {"package_name": matched},
+    }
+    return (
+        f"Great choice! Let's book the **{matched}** package. 🎉\n"
+        f"Available travel types: {tt_info}\n\n"
+        f"I'll need a few details from you. Type 'cancel' at any time to stop.\n\n"
+        f"{_BOOKING_PROMPTS['customer_name']}",
+        state,
+    )
+
+# ---------------------------------------------------------------------------
+# Learned-facts helpers
+# ---------------------------------------------------------------------------
+
+def lookup_learned_fact(question: str) -> str | None:
+    """Search learned_facts using fuzzy scoring; return best answer or None."""
+    try:
+        with _conn() as con:
+            rows = con.execute(
+                "SELECT user_question, bot_answer FROM learned_facts"
+            ).fetchall()
+        if not rows:
+            return None
+        best_a, best_s = None, 0.0
+        for r in rows:
+            s = fuzzy_score(question, r["user_question"])
+            if s > best_s:
+                best_s, best_a = s, r["bot_answer"]
+        return best_a if best_s >= FUZZY_FACT_THRESHOLD else None
+    except sqlite3.Error:
+        return None
 
 
 def save_learned_fact(question: str, answer: str) -> None:
     """
-    Persist a new Q&A pair into the learned_facts table.
-
-    Prevents exact-duplicate questions by checking before inserting,
-    so repeated teaching doesn't bloat the database.
-
-    Args:
-        question: The user's original utterance that the bot couldn't answer.
-        answer:   The user-provided answer that will become the bot's response.
+    Persist a Q&A pair into learned_facts.
+    Updates the answer if the question already exists (idempotent).
     """
-    conn = None
     try:
-        conn = _get_connection()
-        cur  = conn.cursor()
-
-        # Idempotency guard — skip if this exact question is already stored
-        cur.execute(
-            "SELECT id FROM learned_facts WHERE LOWER(user_question) = LOWER(?)",
-            (question.strip(),),
-        )
-        if cur.fetchone():
-            # Update the answer instead of inserting a duplicate
-            cur.execute(
-                "UPDATE learned_facts SET bot_answer = ? WHERE LOWER(user_question) = LOWER(?)",
-                (answer.strip(), question.strip()),
-            )
-            print(f"[chat.py] Updated existing fact — Q: '{question}'")
-        else:
-            cur.execute(
-                "INSERT INTO learned_facts (user_question, bot_answer) VALUES (?, ?)",
-                (question.strip(), answer.strip()),
-            )
-            print(f"[chat.py] Saved new fact — Q: '{question}' | A: '{answer}'")
-
-        conn.commit()
-
-    except sqlite3.Error as err:
-        print(f"[chat.py] DB error in save_learned_fact: {err}")
-    finally:
-        if conn:
-            conn.close()
-
-
-def lookup_learned_fact(question: str) -> str | None:
-    """
-    Search learned_facts for a previously stored answer that matches
-    the user's question, using a combined keyword-overlap and fuzzy score.
-
-    Two-stage approach:
-      1. Keyword overlap (word-set intersection) — fast, handles rephrasing.
-      2. SequenceMatcher fallback — catches near-identical sentences with typos.
-
-    Args:
-        question: Raw user input to match against stored questions.
-
-    Returns:
-        The best matching answer string, or None if nothing exceeds the threshold.
-    """
-    conn = None
-    try:
-        conn = _get_connection()
-        cur  = conn.cursor()
-
-        cur.execute("SELECT user_question, bot_answer FROM learned_facts")
-        rows = cur.fetchall()
-
-        if not rows:
-            return None
-
-        best_answer = None
-        best_score  = 0.0
-
-        for row in rows:
-            stored_q = row["user_question"]
-            stored_a = row["bot_answer"]
-
-            score = fuzzy_score(question, stored_q)
-
-            if score > best_score:
-                best_score  = score
-                best_answer = stored_a
-
-        return best_answer if best_score >= FUZZY_FACT_THRESHOLD else None
-
-    except sqlite3.Error as err:
-        print(f"[chat.py] DB error in lookup_learned_fact: {err}")
-        return None
-    finally:
-        if conn:
-            conn.close()
-
+        with _conn() as con:
+            existing = con.execute(
+                "SELECT id FROM learned_facts WHERE LOWER(user_question) = LOWER(?)",
+                (question.strip(),),
+            ).fetchone()
+            if existing:
+                con.execute(
+                    "UPDATE learned_facts SET bot_answer = ? WHERE id = ?",
+                    (answer.strip(), existing["id"]),
+                )
+                print(f"[chat.py] Updated fact — Q: '{question}'")
+            else:
+                con.execute(
+                    "INSERT INTO learned_facts (user_question, bot_answer) VALUES (?, ?)",
+                    (question.strip(), answer.strip()),
+                )
+                print(f"[chat.py] Saved fact   — Q: '{question}' | A: '{answer}'")
+            con.commit()
+    except sqlite3.Error as e:
+        print(f"[chat.py] save_learned_fact error: {e}")
 
 # ---------------------------------------------------------------------------
-# Inference helper
+# Neural-net inference
 # ---------------------------------------------------------------------------
 
 def run_model(sentence: str) -> tuple[str, float]:
-    """
-    Tokenise, vectorise (lemmatized BoW), and run the neural net.
-
-    Args:
-        sentence: Raw user input string.
-
-    Returns:
-        (predicted_tag, confidence_probability) tuple.
-    """
-    import numpy as np  # local import keeps top-level imports minimal
-
+    """Tokenise, vectorise (lemmatized BoW), run model; return (tag, confidence)."""
     X = lemmatized_bag_of_words(sentence, all_words)
     X = torch.from_numpy(X.reshape(1, -1)).float().to(device)
-
     with torch.no_grad():
-        output = model(X)
-        probs  = torch.softmax(output, dim=1)
-        conf, predicted = torch.max(probs, dim=1)
-
-    tag  = tags[predicted.item()]
-    prob = conf.item()
-    return tag, prob
-
+        out   = model(X)
+        probs = torch.softmax(out, dim=1)
+        conf, pred = torch.max(probs, dim=1)
+    return tags[pred.item()], conf.item()
 
 # ---------------------------------------------------------------------------
 # Main chat loop
@@ -463,157 +826,198 @@ def run_model(sentence: str) -> tuple[str, float]:
 
 def main() -> None:
     """
-    Primary conversation loop for the Nexus chatbot.
+    Primary conversation loop.
 
-    State machine:
-      NORMAL     → run model, check learned facts, respond
-      LEARNING   → capture next user turn as the answer to a pending question
-      CLARIFYING → (medium confidence) confirm intent before responding
+    Priority order each turn:
+      1. Active booking flow
+      2. Clarification state (medium-confidence yes/no)
+      3. Learning state (capturing user-supplied answer)
+      4. Learned-facts DB lookup
+      5. Neural-net inference → HIGH / MEDIUM / LOW branch
     """
-    print(f"\n{'='*55}")
+    print(f"\n{'='*58}")
     print(f"  {BOT_NAME} — Sri Lanka Tourism Assistant")
-    print(f"  Type 'quit' or 'exit' to end the session.")
-    print(f"{'='*55}\n")
+    print(f"  Type 'quit' to exit at any time.")
+    print(f"{'='*58}\n")
 
-    # --- Conversation state ---
+    # Conversation state variables
     is_learning      : bool = False
     pending_question : str  = ""
     is_clarifying    : bool = False
     clarify_tag      : str  = ""
     clarify_sentence : str  = ""
+    booking_state    : dict = {}   # empty = no active booking
 
     while True:
         try:
-            sentence = input("You: ").strip()
+            raw = input("You: ").strip()
         except (EOFError, KeyboardInterrupt):
             print(f"\n{BOT_NAME}: Goodbye! Have a wonderful trip. 🌴")
             break
 
-        if not sentence:
+        if not raw:
             continue
 
-        if sentence.lower() in {"quit", "exit", "bye", "goodbye"}:
+        if raw.lower() in {"quit", "exit"}:
             print(f"{BOT_NAME}: Goodbye! Hope to see you again soon. 🌴")
             break
 
-        # ===================================================================
-        # STATE: CLARIFICATION — user is confirming a medium-confidence guess
-        # ===================================================================
-        if is_clarifying:
-            positive = any(w in sentence.lower() for w in ["yes", "yeah", "yep", "correct", "right", "sure", "ok"])
-            negative = any(w in sentence.lower() for w in ["no", "nope", "not", "wrong", "incorrect"])
-
-            if positive:
-                # Treat the original sentence as a confirmed high-confidence hit
-                is_clarifying = False
-                # Re-run response generation for the confirmed tag
-                if clarify_tag == PACKAGES_INTENT_TAG:
-                    response, matched = fetch_tour_packages(clarify_sentence)
-                    if matched and response:
-                        print(f"{BOT_NAME}: {response}")
-                    else:
-                        is_learning      = True
-                        pending_question = clarify_sentence
-                        print(
-                            f"{BOT_NAME}: I don't have information on that package yet. "
-                            "Could you tell me about it so I can learn?"
-                        )
+        # =================================================================
+        # 1. BOOKING FLOW — highest priority when active
+        # =================================================================
+        if booking_state.get("active"):
+            if booking_state.get("awaiting_package"):
+                # We're waiting for the user to name a package
+                matched = fuzzy_match_package(raw)
+                if matched:
+                    travel_types = _get_travel_types(matched)
+                    tt_info      = ", ".join(travel_types) if travel_types else "standard"
+                    booking_state = {
+                        "active":           True,
+                        "awaiting_package": False,
+                        "package_name":     matched,
+                        "current_step":     "customer_name",
+                        "awaiting_confirm": False,
+                        "data":             {"package_name": matched},
+                    }
+                    print(
+                        f"{BOT_NAME}: Perfect — the **{matched}** package! 🎉\n"
+                        f"Available travel types: {tt_info}\n\n"
+                        f"Type 'cancel' at any time to stop.\n\n"
+                        f"{BOT_NAME}: {_BOOKING_PROMPTS['customer_name']}"
+                    )
+                elif raw.lower() in CANCEL_WORDS:
+                    booking_state = {}
+                    print(f"{BOT_NAME}: Booking cancelled. Feel free to ask me anything else!")
                 else:
-                    for intent in intents["intents"]:
+                    names    = _all_package_names()
+                    pkg_list = "\n".join(f"  • {n}" for n in names)
+                    print(
+                        f"{BOT_NAME}: I didn't recognise that package. "
+                        f"Please choose from:\n{pkg_list}"
+                    )
+            else:
+                reply, booking_state = handle_booking_step(booking_state, raw)
+                print(f"{BOT_NAME}: {reply}")
+            continue
+
+        # =================================================================
+        # 2. CLARIFICATION STATE
+        # =================================================================
+        if is_clarifying:
+            yes = any(w in raw.lower() for w in ["yes", "yeah", "yep", "correct", "right", "sure", "ok"])
+            no  = any(w in raw.lower() for w in ["no", "nope", "wrong", "not", "incorrect"])
+
+            if yes:
+                is_clarifying = False
+                if clarify_tag == PACKAGES_TAG:
+                    reply, _ = handle_packages_intent(clarify_sentence)
+                    print(f"{BOT_NAME}: {reply}")
+                elif clarify_tag == COMPANY_TAG:
+                    print(f"{BOT_NAME}: {fetch_company_info(clarify_sentence)}")
+                elif clarify_tag == BOOKING_TAG:
+                    reply, booking_state = start_booking_flow(clarify_sentence)
+                    print(f"{BOT_NAME}: {reply}")
+                else:
+                    for intent in intents_data["intents"]:
                         if intent["tag"] == clarify_tag:
                             print(f"{BOT_NAME}: {random.choice(intent['responses'])}")
                             break
-            elif negative:
+
+            elif no:
                 is_clarifying    = False
                 clarify_tag      = ""
                 clarify_sentence = ""
                 print(f"{BOT_NAME}: Sorry about that! Could you rephrase your question?")
+
             else:
-                # Unclear confirmation — re-ask
-                print(f"{BOT_NAME}: I'm not sure if I understood. Did you mean something about '{clarify_tag.replace('_', ' ')}'? (yes/no)")
+                friendly = clarify_tag.replace("_", " ")
+                print(
+                    f"{BOT_NAME}: I'm not sure — did you mean something about "
+                    f"'{friendly}'? (yes / no)"
+                )
             continue
 
-        # ===================================================================
-        # STATE: LEARNING — capture user's answer to an unknown question
-        # ===================================================================
+        # =================================================================
+        # 3. LEARNING STATE — capture user's supplied answer
+        # =================================================================
         if is_learning:
-            user_words     = set(sentence.lower().split())
-            is_cancellation = bool(user_words & CANCEL_COMMANDS)
-
-            if is_cancellation:
+            if set(raw.lower().split()) & CANCEL_WORDS:
                 is_learning      = False
                 pending_question = ""
                 print(f"{BOT_NAME}: No problem! Feel free to ask me anything else.")
-                # Do NOT continue — fall through to normal inference below
             else:
-                # Save and confirm
-                save_learned_fact(pending_question, sentence)
+                save_learned_fact(pending_question, raw)
                 print(
                     f"{BOT_NAME}: Got it! I've learned:\n"
                     f"  Q: {pending_question}\n"
-                    f"  A: {sentence}\n"
+                    f"  A: {raw}\n"
                     f"I'll remember that for next time. 😊"
                 )
                 is_learning      = False
                 pending_question = ""
-                continue
-
-        # ===================================================================
-        # LEARNED-FACTS LOOKUP — DB-first, before hitting the neural net
-        # ===================================================================
-        learned_answer = lookup_learned_fact(sentence)
-        if learned_answer:
-            print(f"{BOT_NAME}: {learned_answer}")
             continue
 
-        # ===================================================================
-        # NEURAL NET INFERENCE
-        # ===================================================================
-        tag, prob = run_model(sentence)
+        # =================================================================
+        # 4. LEARNED-FACTS DB LOOKUP (before neural net)
+        # =================================================================
+        learned = lookup_learned_fact(raw)
+        if learned:
+            print(f"{BOT_NAME}: {learned}")
+            continue
 
-        # ── HIGH CONFIDENCE ──────────────────────────────────────────────────
+        # =================================================================
+        # 5. NEURAL NET INFERENCE
+        # =================================================================
+        tag, prob = run_model(raw)
+
+        # ── HIGH CONFIDENCE ───────────────────────────────────────────────
         if prob >= CONFIDENCE_HIGH:
+            if tag == PACKAGES_TAG:
+                reply, _ = handle_packages_intent(raw)
+                print(f"{BOT_NAME}: {reply}")
 
-            # Database intercept for tour packages
-            if tag == PACKAGES_INTENT_TAG:
-                response, matched = fetch_tour_packages(sentence)
+            elif tag == COMPANY_TAG:
+                print(f"{BOT_NAME}: {fetch_company_info(raw)}")
 
-                if matched and response:
-                    print(f"{BOT_NAME}: {response}")
-                else:
-                    is_learning      = True
-                    pending_question = sentence
-                    print(
-                        f"{BOT_NAME}: I don't have information on that specific package. "
-                        "Could you tell me about it so I can add it to my knowledge base?"
-                    )
+            elif tag == BOOKING_TAG:
+                reply, booking_state = start_booking_flow(raw)
+                print(f"{BOT_NAME}: {reply}")
 
-            # Standard intents response
             else:
-                for intent in intents["intents"]:
+                for intent in intents_data["intents"]:
                     if intent["tag"] == tag:
                         print(f"{BOT_NAME}: {random.choice(intent['responses'])}")
                         break
 
-        # ── MEDIUM CONFIDENCE — ask for clarification ────────────────────────
+        # ── MEDIUM CONFIDENCE — ask for clarification ─────────────────────
         elif prob >= CONFIDENCE_MEDIUM:
-            friendly_tag = tag.replace("_", " ")
+            friendly = tag.replace("_", " ")
             print(
-                f"{BOT_NAME}: I think you're asking about '{friendly_tag}' — "
-                f"is that correct? (yes/no)"
+                f"{BOT_NAME}: I think you're asking about '{friendly}' — "
+                f"is that correct? (yes / no)"
             )
             is_clarifying    = True
             clarify_tag      = tag
-            clarify_sentence = sentence
+            clarify_sentence = raw
 
-        # ── LOW CONFIDENCE — enter learning mode ─────────────────────────────
+        # ── LOW CONFIDENCE ────────────────────────────────────────────────
         else:
-            is_learning      = True
-            pending_question = sentence
-            print(
-                f"{BOT_NAME}: I'm not sure how to answer that yet. "
-                "Could you tell me the correct answer so I can learn?"
-            )
+            if is_admin_data_query(raw, tag):
+                # Query is about managed DB content — redirect, don't learn
+                print(
+                    f"{BOT_NAME}: I'm not sure about that specific detail. "
+                    "You can ask me to list packages, check pricing, view an itinerary, "
+                    "or contact us directly for more help!"
+                )
+            else:
+                # Unknown general topic — enter learning mode
+                is_learning      = True
+                pending_question = raw
+                print(
+                    f"{BOT_NAME}: I'm not sure how to answer that yet. "
+                    "Could you tell me the correct answer so I can learn?"
+                )
 
 
 # ---------------------------------------------------------------------------
