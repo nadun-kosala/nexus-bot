@@ -12,7 +12,7 @@
         "hey there",
         "hello? anyone?",
         "hi again",
-        "hello ",
+        "hello",
         "hi hi",
         "How are you?",
         "hello, are you there?",
@@ -20,7 +20,6 @@
         "hello, good day",
         "Is anyone there?",
         "Hello",
-        "hello",
         "Good day",
         "hi fam",
         "Hey",
@@ -35,12 +34,13 @@
         "yo dude",
         "yo man",
         "Hey man",
-        "Are you there?"
+        "Are you there?",
+        "Ayubowan"
       ],
       "responses": [
-        "Hello, how can I help you?",
-        "Good to see you again",
-        "Hi there, how can I help?"
+        "Hello! I am Nexus, your Werdora Travel assistant. How can I help you explore Sri Lanka today?",
+        "Good to see you! Are you looking for a tour package or company information?",
+        "Hi there! How can I help you plan your trip?"
       ],
       "context": [""]
     },
@@ -69,13 +69,12 @@
         "alright, see you later",
         "Ok bye bye",
         "Alright bye",
-        "bye botface",
         "see you later bot"
       ],
       "responses": [
-        "See you!",
-        "Have a nice day",
-        "Bye! Come back again soon."
+        "See you! Have a safe journey.",
+        "Have a nice day! Come back when you are ready to book.",
+        "Bye! We hope to see you in Sri Lanka soon."
       ],
       "context": [""]
     },
@@ -87,8 +86,6 @@
         "thanks",
         "many thanks",
         "thank you again",
-        "thanks",
-        "thank you",
         "That's helpful",
         "Awesome, thanks",
         "Thanks for helping me",
@@ -104,17 +101,15 @@
         "Alright, much appreciated",
         "cool, thanks!",
         "thank you very much!",
-        "Thanks!",
         "That's really helpful, much appreciated",
         "you are the best, thanks",
         "Alright, thanks a lot"
       ],
       "responses": [
         "Happy to help!",
-        "Any time!",
-        "My pleasure",
-        "No problem!",
-        "Cheers"
+        "Any time! Let me know if you need anything else.",
+        "My pleasure. Do you have any other questions about our tours?",
+        "No problem at all!"
       ],
       "context": [""]
     },
@@ -144,12 +139,100 @@
         "Do you have beach tours?",
         "Is there a safari package?",
         "Any cultural tours available?",
-        "What travel deals do you have?"
+        "What travel deals do you have?",
+        "How much is the Sigiriya tour?",
+        "Price of the South Coast package?",
+        "How long is the beach retreat?"
+      ],
+      "responses": ["Let me fetch that information from our database for you."],
+      "context": [""]
+    },
+    {
+      "tag": "inquire_itinerary",
+      "patterns": [
+        "What is the schedule for the tour?",
+        "How does the tour happen?",
+        "What is the itinerary?",
+        "What do we do on day 1?",
+        "What places will we visit?",
+        "Is transport included?",
+        "What kind of vehicle will we use?",
+        "Where does the tour start?",
+        "Tell me the day by day plan",
+        "What is the logistics for this package?",
+        "What time do we leave?",
+        "Do we get a guide?",
+        "What happens on the Sigiriya tour?",
+        "Can I see the schedule for the South Coast trip?",
+        "What is the plan for the trip?"
+      ],
+      "responses": ["Let me check the itinerary details for that package."],
+      "context": [""]
+    },
+    {
+      "tag": "inquire_limitations",
+      "patterns": [
+        "Is this tour for couples only?",
+        "Can I go solo?",
+        "What is the minimum number of people?",
+        "How many people can join?",
+        "Is this a group tour?",
+        "Can I bring my family?",
+        "What is the maximum group size?",
+        "Are there any restrictions on the package?",
+        "Can a single person book this?",
+        "Is the beach retreat for families?",
+        "Do you have solo traveler options?",
+        "What travel types do you support?"
       ],
       "responses": [
-        "Let me fetch our latest tour packages for you!"
+        "Let me check the travel limitations and group sizes for that package."
       ],
       "context": [""]
+    },
+    {
+      "tag": "company_info",
+      "patterns": [
+        "Who are you?",
+        "What is your company?",
+        "Tell me about Werdora",
+        "Are you a certified travel agency?",
+        "What awards do you have?",
+        "How can I contact you?",
+        "What is your phone number?",
+        "Do you have WhatsApp?",
+        "What is your email address?",
+        "Do you have a Facebook page?",
+        "Where can I find your contact details?",
+        "Is Werdora reliable?",
+        "Who runs these tours?",
+        "Give me your contact info"
+      ],
+      "responses": [
+        "Let me pull up our company information and contact details for you."
+      ],
+      "context": [""]
+    },
+    {
+      "tag": "book_package",
+      "patterns": [
+        "I want to book a tour",
+        "How do I make a reservation?",
+        "I am ready to book",
+        "Can I book the Sigiriya package?",
+        "I want to reserve the South Coast tour",
+        "Book a trip for me",
+        "I would like to make a booking",
+        "Sign me up for a tour",
+        "Where do I pay?",
+        "How can I secure my spot?",
+        "Let's book it",
+        "I want to confirm a tour with you"
+      ],
+      "responses": [
+        "Excellent! I can help you start the booking process. I will just need to collect a few details from you."
+      ],
+      "context": ["book_package_started"]
     }
   ]
 }

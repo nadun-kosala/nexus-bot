@@ -90,7 +90,7 @@ FUZZY_FACT_THRESHOLD = 0.72
 BOT_NAME = "Nexus"
 
 CANCEL_WORDS = frozenset(
-    {"cancel", "stop", "exit", "nevermind", "never mind", "skip", "abort", "quit"}
+    {"cancel", "stop", "exit", "nevermind", "never mind", "abort", "quit"}
 )
 
 # Intents / keywords that map to admin-managed DB data.
