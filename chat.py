@@ -62,7 +62,7 @@ DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "database/cha
 INTENTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "intents.json")
 MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data.pth")
 
-PACKAGES_INTENT_TAG = "inquire_packages"
+PACKAGES_INTENT_TAG = "tour_packages"
 
 # Confidence thresholds — tuned for a small intents.json vocabulary
 CONFIDENCE_HIGH   = 0.85   # Respond directly from intents / DB
@@ -293,7 +293,7 @@ def fetch_tour_packages(user_input: str = "") -> tuple[str | None, bool]:
 
         # ── Fetch full row for matched package ───────────────────────────────
         cur.execute(
-            "SELECT package_name, duration, price_usd, description "
+            "SELECT package_name, duration, price_per_person, brief_description "
             "FROM tour_packages WHERE package_name = ?",
             (matched_name,),
         )
@@ -304,12 +304,12 @@ def fetch_tour_packages(user_input: str = "") -> tuple[str | None, bool]:
 
         name        = row["package_name"]
         duration    = row["duration"]
-        price       = row["price_usd"]
-        description = row["description"]
+        price       = row["price_per_person"]
+        description = row["brief_description"]
 
         # ── Granular responses ───────────────────────────────────────────────
         if wants_price and not wants_duration:
-            return f"The **{name}** package is priced at USD ${price:,.2f} per person.", True
+            return f"The **{name}** package is priced at LKR {price:,.2f} per person.", True
 
         if wants_duration and not wants_price:
             return f"The **{name}** package lasts {duration}.", True

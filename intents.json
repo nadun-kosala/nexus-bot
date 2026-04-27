@@ -119,7 +119,7 @@
       "context": [""]
     },
     {
-      "tag": "inquire_packages",
+      "tag": "tour_packages",
       "patterns": [
         "What tours do you have?",
         "Show me your tour packages",
