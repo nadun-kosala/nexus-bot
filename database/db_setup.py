@@ -1,0 +1,159 @@
+import sqlite3
+import os
+import json
+
+# Define file paths
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.path.join(BASE_DIR, "chatbot_knowledge.db")
+SEED_FILE_PATH = os.path.join(BASE_DIR, "seed_data.json")
+
+def create_tables(cursor):
+    """Creates the necessary database tables if they do not exist."""
+    
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS tour_packages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            package_name TEXT NOT NULL,
+            duration TEXT NOT NULL,
+            price_per_person REAL NOT NULL,
+            brief_description TEXT NOT NULL,
+            category TEXT NOT NULL
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS package_limitations (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            package_id INTEGER,
+            min_person_count INTEGER DEFAULT 1,
+            max_person_count INTEGER,
+            travel_type TEXT NOT NULL,
+            FOREIGN KEY(package_id) REFERENCES tour_packages(id)
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS package_itineraries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            package_id INTEGER,
+            travel_type TEXT NOT NULL,
+            itinerary_details TEXT NOT NULL,
+            FOREIGN KEY(package_id) REFERENCES tour_packages(id)
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS bookings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            package_id INTEGER,
+            customer_name TEXT NOT NULL,
+            email TEXT NOT NULL,
+            phone_number TEXT,
+            travel_date TEXT NOT NULL,
+            pax_count INTEGER NOT NULL,
+            travel_type TEXT,
+            remarks TEXT,
+            admin_approval_status TEXT DEFAULT 'pending',
+            FOREIGN KEY(package_id) REFERENCES tour_packages(id)
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS company_context (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            company_name TEXT NOT NULL,
+            company_description TEXT NOT NULL,
+            certifications TEXT,
+            facebook_link TEXT,
+            whatsapp_number TEXT,
+            email TEXT
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS learned_facts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_question TEXT NOT NULL,
+            bot_answer TEXT NOT NULL
+        )
+    """)
+
+def seed_database(cursor):
+    """Reads seed_data.json and populates the database if empty."""
+    
+    # Check if seed file exists
+    if not os.path.exists(SEED_FILE_PATH):
+        print(f"Warning: Seed file not found at {SEED_FILE_PATH}. Skipping data insertion.")
+        return
+
+    with open(SEED_FILE_PATH, 'r', encoding='utf-8') as f:
+        data = json.load(f)
+
+    # 1. Seed Company Context
+    cursor.execute("SELECT COUNT(*) FROM company_context")
+    if cursor.fetchone()[0] == 0:
+        ctx = data.get("company_context", {})
+        if ctx:
+            cursor.execute("""
+                INSERT INTO company_context (company_name, company_description, certifications, facebook_link, whatsapp_number, email)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (
+                ctx.get("company_name"), ctx.get("company_description"), ctx.get("certifications"),
+                ctx.get("facebook_link"), ctx.get("whatsapp_number"), ctx.get("email")
+            ))
+            print("Seeded company context.")
+
+    # 2. Seed Tour Packages & Nested Data
+    cursor.execute("SELECT COUNT(*) FROM tour_packages")
+    if cursor.fetchone()[0] == 0:
+        packages = data.get("tour_packages", [])
+        
+        for pkg in packages:
+            # Insert the main package
+            cursor.execute("""
+                INSERT INTO tour_packages (package_name, duration, price_per_person, brief_description, category)
+                VALUES (?, ?, ?, ?, ?)
+            """, (
+                pkg.get("package_name"), pkg.get("duration"), pkg.get("price_per_person"),
+                pkg.get("brief_description"), pkg.get("category")
+            ))
+            
+            # Capture the generated ID to link the child tables
+            package_id = cursor.lastrowid
+
+            # Insert associated limitations
+            for limit in pkg.get("limitations", []):
+                cursor.execute("""
+                    INSERT INTO package_limitations (package_id, min_person_count, max_person_count, travel_type)
+                    VALUES (?, ?, ?, ?)
+                """, (package_id, limit.get("min_person_count"), limit.get("max_person_count"), limit.get("travel_type")))
+
+            # Insert associated itineraries
+            for itinerary in pkg.get("itineraries", []):
+                cursor.execute("""
+                    INSERT INTO package_itineraries (package_id, travel_type, itinerary_details)
+                    VALUES (?, ?, ?)
+                """, (package_id, itinerary.get("travel_type"), itinerary.get("itinerary_details")))
+                
+        print(f"Seeded {len(packages)} tour packages with their limitations and itineraries.")
+
+def initialize_db():
+    """Main execution function to setup and seed the DB."""
+    connection = None
+    try:
+        connection = sqlite3.connect(DB_PATH)
+        cursor = connection.cursor()
+        
+        create_tables(cursor)
+        seed_database(cursor)
+        
+        connection.commit()
+        print("Database initialized successfully.")
+    except sqlite3.Error as e:
+        print(f"Database setup error: {e}")
+    finally:
+        if connection:
+            connection.close()
+
+if __name__ == "__main__":
+    initialize_db()

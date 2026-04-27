@@ -1,0 +1,49 @@
+{
+  "company_context": {
+    "company_name": "Werdora Travel Escapes",
+    "company_description": "We provide premium, personalized travel experiences across Sri Lanka, specializing in cultural heritage, wildlife, and romantic getaways.",
+    "certifications": "Travelers’ Choice 2025, Travelers’ Choice 2024, Certificate of Excellence - TripAdvisor",
+    "facebook_link": "facebook.com/WerdoraTravels",
+    "whatsapp_number": "+94 77 123 4567",
+    "email": "hello@werdoratravel.lk"
+  },
+  "tour_packages": [
+    {
+      "package_name": "Sigiriya Cultural Explorer",
+      "duration": "2 days / 1 night",
+      "price_per_person": 150.00,
+      "brief_description": "Explore the ancient rock fortress and surrounding cultural triangle.",
+      "category": "Adventure/Cultural",
+      "limitations": [
+        {"min_person_count": 2, "max_person_count": 2, "travel_type": "couple"},
+        {"min_person_count": 3, "max_person_count": 10, "travel_type": "group"}
+      ],
+      "itineraries": [
+        {
+          "travel_type": "couple",
+          "itinerary_details": "Vehicle: BYD Atto Modern EV with private driver-guide.\nMorning (7:00 AM): Departure from Kandy.\nStop 1: Matale Hindu Temple - short visit.\nStop 2: Spice Garden.\nMain Event: Climb the 200m high Sigiriya Rock Fortress."
+        },
+        {
+          "travel_type": "group",
+          "itinerary_details": "Vehicle: Luxury 15-seater AC Minibus.\nLogistics: Group departure from Kandy at 6:30 AM. Buffet lunch included at Sigiriya base before the climb."
+        }
+      ]
+    },
+    {
+      "package_name": "South Coast Beach Retreat",
+      "duration": "5 days / 4 nights",
+      "price_per_person": 450.00,
+      "brief_description": "A highly romantic getaway to the pristine beaches of Mirissa and Galle.",
+      "category": "Romantic",
+      "limitations": [
+        {"min_person_count": 2, "max_person_count": 2, "travel_type": "couple"}
+      ],
+      "itineraries": [
+        {
+          "travel_type": "couple",
+          "itinerary_details": "Vehicle: Luxury Sedan with private driver.\nLogistics: Direct transfer to Mirissa beach resort. Sunset cruise included."
+        }
+      ]
+    }
+  ]
+}

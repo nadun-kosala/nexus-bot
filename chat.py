@@ -58,7 +58,7 @@ except ImportError as _e:
 # Constants
 # ---------------------------------------------------------------------------
 
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "chatbot_knowledge.db")
+DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "database/chatbot_knowledge.db")
 INTENTS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "intents.json")
 MODEL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data.pth")
 
@@ -318,7 +318,7 @@ def fetch_tour_packages(user_input: str = "") -> tuple[str | None, bool]:
         response = (
             f"Here are the details for '{name}':\n"
             f"  • Duration    : {duration}\n"
-            f"  • Price       : USD ${price:,.2f} per person\n"
+            f"  • Price       : LKR {price:,.2f} per person\n"
             f"  • Description : {description}\n\n"
             f"Would you like to book this package, or can I help with anything else?"
         )
