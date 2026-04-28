@@ -1,0 +1,387 @@
+from __future__ import annotations
+
+import os
+import sqlite3
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+DB_PATH = os.path.join(_HERE, "chatbot_knowledge.db")
+
+
+def get_connection() -> sqlite3.Connection:
+    """Open a SQLite connection with Row factory enabled."""
+    con = sqlite3.connect(DB_PATH)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def all_package_names() -> list[str]:
+    """Fetch all package names from the DB (used for fuzzy matching)."""
+    try:
+        with get_connection() as con:
+            rows = con.execute("SELECT package_name FROM tour_packages").fetchall()
+        return [r["package_name"] for r in rows]
+    except sqlite3.Error:
+        return []
+
+
+def fetch_tour_packages() -> str:
+    """Return a formatted bullet list of all packages with category and price."""
+    try:
+        with get_connection() as con:
+            rows = con.execute(
+                "SELECT package_name, category, duration, price_per_person "
+                "FROM tour_packages ORDER BY category"
+            ).fetchall()
+        if not rows:
+            return "I'm sorry, there are no tour packages available at the moment."
+        lines = ["Here are our available Sri Lanka tour packages:\n"]
+        for r in rows:
+            lines.append(
+                f"  • {r['package_name']}  [{r['category']}]"
+                f" — {r['duration']} | LKR {r['price_per_person']:,.2f}/person"
+            )
+        lines.append(
+            "\nAsk me for details, itinerary, pricing, or group limitations for any package!"
+        )
+        return "\n".join(lines)
+    except sqlite3.Error as e:
+        return f"I had trouble fetching tour packages ({e}). Please try again."
+
+
+def fetch_package_detail(name: str, user_input: str) -> str:
+    """
+    Return a context-aware response for a specific package.
+
+    Handles price, duration, and full-detail modes.
+    Itinerary and limitations are handled by their dedicated functions
+    so the intent routing is clean and predictable.
+    Internal DB IDs are never exposed to the user.
+    """
+    il = user_input.lower()
+
+    wants_price = any(k in il for k in ["price", "cost", "how much", "fee", "rate", "lkr"])
+    wants_duration = any(k in il for k in ["duration", "how long", "days", "nights", "length"])
+
+    try:
+        with get_connection() as con:
+            pkg = con.execute(
+                "SELECT id, package_name, duration, price_per_person, "
+                "brief_description, category "
+                "FROM tour_packages WHERE package_name = ?",
+                (name,),
+            ).fetchone()
+
+        if not pkg:
+            return (
+                f"I couldn't find details for '{name}'. "
+                "Try listing all packages or use a keyword like 'safari' or 'beach'."
+            )
+
+        pid = pkg["id"]
+        pkg_name = pkg["package_name"]
+        duration = pkg["duration"]
+        price = pkg["price_per_person"]
+        desc = pkg["brief_description"]
+        category = pkg["category"]
+
+        if wants_price and not wants_duration:
+            return f"The **{pkg_name}** package is priced at LKR {price:,.2f} per person."
+
+        if wants_duration and not wants_price:
+            return f"The **{pkg_name}** package lasts {duration}."
+
+        with get_connection() as con:
+            lims = con.execute(
+                "SELECT travel_type, min_person_count, max_person_count "
+                "FROM package_limitations WHERE package_id = ?",
+                (pid,),
+            ).fetchall()
+
+        lim_lines = []
+        travel_types = []
+        for r in lims:
+            mx = r["max_person_count"] if r["max_person_count"] else "unlimited"
+            lim_lines.append(
+                f"    – {r['travel_type']}: {r['min_person_count']}–{mx} person(s)"
+            )
+            travel_types.append(r["travel_type"])
+
+        lim_text = "\n".join(lim_lines) if lim_lines else "    – Contact us for group details"
+        tt_text = ", ".join(travel_types) if travel_types else "N/A"
+
+        return (
+            f"━━━ {pkg_name} ━━━\n"
+            f"  Category    : {category}\n"
+            f"  Duration    : {duration}\n"
+            f"  Price       : LKR {price:,.2f} per person\n"
+            f"  Description : {desc}\n"
+            f"  Travel Types: {tt_text}\n"
+            f"  Group Sizes :\n{lim_text}\n\n"
+            f"Would you like to see the itinerary, or shall I help you book this package?"
+        )
+
+    except sqlite3.Error as e:
+        return f"I had trouble fetching package details ({e}). Please try again."
+
+
+def fetch_itinerary_for_package(package_name: str) -> str:
+    """Fetch itinerary rows for a known package name."""
+    try:
+        with get_connection() as con:
+            pid_row = con.execute(
+                "SELECT id FROM tour_packages WHERE package_name = ?", (package_name,)
+            ).fetchone()
+
+            if not pid_row:
+                return f"I couldn't find a package named '{package_name}'."
+
+            rows = con.execute(
+                "SELECT travel_type, itinerary_details "
+                "FROM package_itineraries WHERE package_id = ? "
+                "ORDER BY travel_type",
+                (pid_row["id"],),
+            ).fetchall()
+
+        if not rows:
+            return (
+                f"I don't have a detailed itinerary for the **{package_name}** package yet.\n"
+                "Please contact us directly for the full day-by-day plan."
+            )
+
+        lines = [f"Itinerary for **{package_name}**:\n"]
+        for r in rows:
+            lines.append(f"  ▸ Travel Type: {r['travel_type']}")
+            lines.append(f"{r['itinerary_details']}\n")
+
+        lines.append("Would you like to book this package or need any other details?")
+        return "\n".join(lines)
+
+    except sqlite3.Error as e:
+        return f"I had trouble fetching the itinerary ({e}). Please try again."
+
+
+def fetch_limitations_for_package(package_name: str) -> str:
+    """Fetch limitations rows for a known package name."""
+    try:
+        with get_connection() as con:
+            pid_row = con.execute(
+                "SELECT id FROM tour_packages WHERE package_name = ?", (package_name,)
+            ).fetchone()
+
+            if not pid_row:
+                return f"I couldn't find a package named '{package_name}'."
+
+            rows = con.execute(
+                "SELECT travel_type, min_person_count, max_person_count "
+                "FROM package_limitations WHERE package_id = ? "
+                "ORDER BY travel_type",
+                (pid_row["id"],),
+            ).fetchall()
+
+        if not rows:
+            return (
+                f"I don't have group limitation details for the **{package_name}** package yet.\n"
+                "Please contact us directly for availability information."
+            )
+
+        lines = [f"Group & travel-type options for **{package_name}**:\n"]
+        for r in rows:
+            mx = r["max_person_count"] if r["max_person_count"] else "unlimited"
+            lines.append(
+                f"  • {r['travel_type']}: {r['min_person_count']}–{mx} person(s)"
+            )
+
+        lines.append(
+            "\nWould you like full package details, the itinerary, or to make a booking?"
+        )
+        return "\n".join(lines)
+
+    except sqlite3.Error as e:
+        return f"I had trouble fetching limitation details ({e}). Please try again."
+
+
+def fetch_company_info(user_input: str) -> str:
+    """
+    Return relevant company information from company_context.
+
+    Detects whether the user wants contact details, certifications,
+    or a general overview and tailors the response accordingly.
+    """
+    il = user_input.lower()
+    wants_contact = any(k in il for k in [
+        "contact", "phone", "whatsapp", "email", "reach",
+        "call", "facebook", "social", "message",
+    ])
+    wants_cert = any(k in il for k in [
+        "certif", "award", "accredit", "license", "registered",
+    ])
+
+    try:
+        with get_connection() as con:
+            row = con.execute(
+                "SELECT company_name, company_description, certifications, "
+                "facebook_link, whatsapp_number, email "
+                "FROM company_context LIMIT 1"
+            ).fetchone()
+
+        if not row:
+            return (
+                "I don't have company information loaded yet. "
+                "Please contact us directly for assistance."
+            )
+
+        name = row["company_name"]
+        desc = row["company_description"]
+        certs = row["certifications"] or "N/A"
+        fb = row["facebook_link"] or "N/A"
+        wa = row["whatsapp_number"] or "N/A"
+        mail = row["email"] or "N/A"
+
+        if wants_contact:
+            return (
+                f"You can reach **{name}** through:\n"
+                f"  • WhatsApp : {wa}\n"
+                f"  • Email    : {mail}\n"
+                f"  • Facebook : {fb}"
+            )
+
+        if wants_cert:
+            return f"**{name}** holds the following certifications:\n  {certs}"
+
+        return (
+            f"━━━ About {name} ━━━\n"
+            f"{desc}\n\n"
+            f"  Certifications : {certs}\n"
+            f"  WhatsApp       : {wa}\n"
+            f"  Email          : {mail}\n"
+            f"  Facebook       : {fb}"
+        )
+
+    except sqlite3.Error as e:
+        return f"I had trouble fetching company information ({e}). Please try again."
+
+
+def get_travel_types(package_name: str) -> list[str]:
+    """Fetch distinct travel types for a package from package_limitations."""
+    try:
+        with get_connection() as con:
+            pid_row = con.execute(
+                "SELECT id FROM tour_packages WHERE package_name = ?", (package_name,)
+            ).fetchone()
+            if not pid_row:
+                return []
+            rows = con.execute(
+                "SELECT DISTINCT travel_type FROM package_limitations WHERE package_id = ?",
+                (pid_row["id"],)
+            ).fetchall()
+        return [r["travel_type"] for r in rows]
+    except sqlite3.Error:
+        return []
+
+
+def get_pax_limits(package_name: str, travel_type: str) -> tuple[int, int | None]:
+    """Return (min_pax, max_pax) for a package + travel_type combination."""
+    try:
+        with get_connection() as con:
+            pid_row = con.execute(
+                "SELECT id FROM tour_packages WHERE package_name = ?", (package_name,)
+            ).fetchone()
+            if not pid_row:
+                return 1, None
+            row = con.execute(
+                "SELECT min_person_count, max_person_count "
+                "FROM package_limitations "
+                "WHERE package_id = ? AND travel_type = ?",
+                (pid_row["id"], travel_type)
+            ).fetchone()
+        if row:
+            return row["min_person_count"], row["max_person_count"]
+        return 1, None
+    except sqlite3.Error:
+        return 1, None
+
+
+def save_booking(data: dict) -> bool:
+    """
+    Insert a confirmed booking into the bookings table with status 'pending'.
+    Returns True on success, False on any error.
+    """
+    try:
+        with get_connection() as con:
+            pid_row = con.execute(
+                "SELECT id FROM tour_packages WHERE package_name = ?",
+                (data["package_name"],)
+            ).fetchone()
+            if not pid_row:
+                return False
+            con.execute(
+                """
+                INSERT INTO bookings
+                    (package_id, customer_name, email, phone_number,
+                     travel_date, pax_count, travel_type, remarks,
+                     admin_approval_status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+                """,
+                (
+                    pid_row["id"],
+                    data["customer_name"],
+                    data["email"],
+                    data.get("phone_number") or None,
+                    data["travel_date"],
+                    int(data["pax_count"]),
+                    data["travel_type"],
+                    data.get("remarks") or None,
+                ),
+            )
+            con.commit()
+        return True
+    except sqlite3.Error as e:
+        print(f"[main.py] Booking save error: {e}")
+        return False
+
+
+def lookup_learned_fact(question: str, fuzzy_score_func, threshold: float) -> str | None:
+    """Search learned_facts using fuzzy scoring; return best answer or None."""
+    try:
+        with get_connection() as con:
+            rows = con.execute(
+                "SELECT user_question, bot_answer FROM learned_facts"
+            ).fetchall()
+        if not rows:
+            return None
+        best_a, best_s = None, 0.0
+        for r in rows:
+            s = fuzzy_score_func(question, r["user_question"])
+            if s > best_s:
+                best_s, best_a = s, r["bot_answer"]
+        return best_a if best_s >= threshold else None
+    except sqlite3.Error:
+        return None
+
+
+def save_learned_fact(question: str, answer: str) -> None:
+    """
+    Persist a Q&A pair into learned_facts.
+    Updates the answer if the question already exists (idempotent).
+    """
+    try:
+        with get_connection() as con:
+            existing = con.execute(
+                "SELECT id FROM learned_facts WHERE LOWER(user_question) = LOWER(?)",
+                (question.strip(),),
+            ).fetchone()
+            if existing:
+                con.execute(
+                    "UPDATE learned_facts SET bot_answer = ? WHERE id = ?",
+                    (answer.strip(), existing["id"]),
+                )
+                print(f"[main.py] Updated fact — Q: '{question}'")
+            else:
+                con.execute(
+                    "INSERT INTO learned_facts (user_question, bot_answer) VALUES (?, ?)",
+                    (question.strip(), answer.strip()),
+                )
+                print(f"[main.py] Saved fact   — Q: '{question}' | A: '{answer}'")
+            con.commit()
+    except sqlite3.Error as e:
+        print(f"[main.py] save_learned_fact error: {e}")
