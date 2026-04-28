@@ -1,6 +1,6 @@
 """
-chat.py — Nexus Tourism Chatbot  (v3 — Multi-Table DB Edition)
-===============================================================
+chat.py — Nexus Tourism Chatbot  (v3.1 — Itinerary & Limitations Routing)
+==========================================================================
 3-Tier Architecture:
   Tier 1 — Natural Language Interface  : Console I/O (this file)
   Tier 2 — Inference Engine            : PyTorch neural net + rule-based NLP
@@ -13,6 +13,13 @@ Database tables consumed:
   bookings              — pending bookings created by users via the chat
   company_context       — company info, certifications, social links
   learned_facts         — Q&A pairs the bot learns at runtime
+
+Intent tags handled (must match intents.json exactly):
+  tour_packages         — list / detail queries about packages
+  inquire_itinerary     — itinerary / schedule queries
+  inquire_limitations   — group size / travel-type queries
+  company_info          — company overview / contact / certifications
+  book_package          — booking flow trigger
 
 Booking flow (conversational multi-step):
   1. User expresses intent to book a package
@@ -77,9 +84,17 @@ DB_PATH      = os.path.join(_HERE, "database", "chatbot_knowledge.db")
 INTENTS_PATH = os.path.join(_HERE, "intents.json")
 MODEL_PATH   = os.path.join(_HERE, "data.pth")
 
-PACKAGES_TAG = "tour_packages"   # intents.json tag for package inquiries
-COMPANY_TAG  = "company_info"    # intents.json tag for company inquiries
-BOOKING_TAG  = "book_package"    # intents.json tag for booking intent
+# Intent tag constants — must match intents.json tags exactly
+PACKAGES_TAG   = "tour_packages"
+ITINERARY_TAG  = "inquire_itinerary"
+LIMITS_TAG     = "inquire_limitations"
+COMPANY_TAG    = "company_info"
+BOOKING_TAG    = "book_package"
+
+# All tags that query admin-managed DB content (never trigger learning mode)
+ADMIN_DATA_TAGS = frozenset({
+    PACKAGES_TAG, ITINERARY_TAG, LIMITS_TAG, COMPANY_TAG, BOOKING_TAG
+})
 
 CONFIDENCE_HIGH   = 0.85
 CONFIDENCE_MEDIUM = 0.60
@@ -93,16 +108,16 @@ CANCEL_WORDS = frozenset(
     {"cancel", "stop", "exit", "nevermind", "never mind", "abort", "quit"}
 )
 
-# Intents / keywords that map to admin-managed DB data.
-# These must NEVER trigger the learning loop.
-ADMIN_DATA_TAGS = frozenset({PACKAGES_TAG, COMPANY_TAG, BOOKING_TAG})
-
+# Keywords whose presence in a low-confidence query should block learning mode
+# because the topic maps to admin-managed DB data
 ADMIN_DATA_KEYWORDS = [
     "price", "cost", "how much", "duration", "how long", "days", "nights",
     "package", "tour", "safari", "beach", "hill", "cultural", "wildlife",
-    "itinerary", "schedule", "limitation", "min", "max", "pax",
-    "travel type", "company", "certif", "facebook", "whatsapp",
-    "contact", "about us", "who are you",
+    "itinerary", "schedule", "day by day", "plan", "programme", "logistics",
+    "limitation", "limit", "min", "max", "pax", "group", "solo", "couple",
+    "family", "people", "person", "travel type", "maximum", "minimum",
+    "company", "certif", "facebook", "whatsapp", "contact", "about us",
+    "who are you", "vehicle", "transport", "guide",
 ]
 
 # ---------------------------------------------------------------------------
@@ -132,7 +147,10 @@ def fuzzy_score(a: str, b: str) -> float:
 
 
 def is_admin_data_query(sentence: str, tag: str) -> bool:
-    """Return True when a low-confidence query targets admin-managed DB data."""
+    """
+    Return True when a low-confidence query targets admin-managed DB data.
+    Used to suppress the learning loop for topics the admin controls.
+    """
     if tag in ADMIN_DATA_TAGS:
         return True
     sl = sentence.lower()
@@ -212,7 +230,7 @@ def fuzzy_match_package(user_input: str, threshold: float = FUZZY_PKG_THRESHOLD)
     for name in names:
         nl    = name.lower()
         score = fuzzy_score(il, nl)
-        # Bonus for any meaningful word that is a substring of the package name
+        # Bonus: any meaningful input word is a substring of the package name
         for w in words:
             if w in nl:
                 score = min(1.0, score + 0.22)
@@ -222,6 +240,21 @@ def fuzzy_match_package(user_input: str, threshold: float = FUZZY_PKG_THRESHOLD)
 
     return best_n if best_s >= threshold else None
 
+
+def _prompt_for_package_name() -> str:
+    """Return a prompt listing all available packages when none was identified."""
+    names = _all_package_names()
+    if not names:
+        return "I'm sorry, there are no packages available at the moment."
+    pkg_list = "\n".join(f"  • {n}" for n in names)
+    return (
+        "Which package are you asking about? Here are the available options:\n"
+        f"{pkg_list}"
+    )
+
+# ---------------------------------------------------------------------------
+# fetch_package_list
+# ---------------------------------------------------------------------------
 
 def fetch_package_list() -> str:
     """Return a formatted bullet list of all packages with category and price."""
@@ -239,29 +272,30 @@ def fetch_package_list() -> str:
                 f"  • {r['package_name']}  [{r['category']}]"
                 f" — {r['duration']} | LKR {r['price_per_person']:,.2f}/person"
             )
-        lines.append("\nAsk me for details, itinerary, pricing, or group limitations for any package!")
+        lines.append(
+            "\nAsk me for details, itinerary, pricing, or group limitations for any package!"
+        )
         return "\n".join(lines)
     except sqlite3.Error as e:
         return f"I had trouble fetching tour packages ({e}). Please try again."
 
+# ---------------------------------------------------------------------------
+# fetch_package_detail  (price / duration / full — NOT itinerary or limits)
+# ---------------------------------------------------------------------------
 
 def fetch_package_detail(name: str, user_input: str) -> str:
     """
     Return a context-aware response for a specific package.
 
-    Detects which detail the user wants (price / duration / itinerary /
-    limitations / full) and queries the relevant table(s) accordingly.
+    Handles price, duration, and full-detail modes.
+    Itinerary and limitations are handled by their dedicated functions
+    so the intent routing is clean and predictable.
     Internal DB IDs are never exposed to the user.
     """
     il = user_input.lower()
 
     wants_price    = any(k in il for k in ["price", "cost", "how much", "fee", "rate", "lkr"])
     wants_duration = any(k in il for k in ["duration", "how long", "days", "nights", "length"])
-    wants_itin     = any(k in il for k in ["itinerary", "schedule", "day by day", "programme", "plan", "day"])
-    wants_limit    = any(k in il for k in [
-        "limitation", "limit", "min", "max", "pax", "group",
-        "person", "people", "travel type", "solo", "couple", "family"
-    ])
 
     try:
         with _conn() as con:
@@ -285,48 +319,15 @@ def fetch_package_detail(name: str, user_input: str) -> str:
         desc     = pkg["brief_description"]
         category = pkg["category"]
 
-        # ── Price only ────────────────────────────────────────────────────
-        if wants_price and not wants_duration and not wants_itin and not wants_limit:
+        # ── Price only ───────────────────────────────────────────────────
+        if wants_price and not wants_duration:
             return f"The **{pkg_name}** package is priced at LKR {price:,.2f} per person."
 
-        # ── Duration only ─────────────────────────────────────────────────
-        if wants_duration and not wants_price and not wants_itin and not wants_limit:
+        # ── Duration only ────────────────────────────────────────────────
+        if wants_duration and not wants_price:
             return f"The **{pkg_name}** package lasts {duration}."
 
-        # ── Itinerary ─────────────────────────────────────────────────────
-        if wants_itin:
-            with _conn() as con:
-                rows = con.execute(
-                    "SELECT travel_type, itinerary_details "
-                    "FROM package_itineraries WHERE package_id = ?",
-                    (pid,)
-                ).fetchall()
-            if not rows:
-                return f"I don't have a detailed itinerary for '{pkg_name}' yet."
-            lines = [f"Itinerary for **{pkg_name}**:\n"]
-            for r in rows:
-                lines.append(f"  ▸ [{r['travel_type']}]\n{r['itinerary_details']}\n")
-            return "\n".join(lines)
-
-        # ── Group limitations ─────────────────────────────────────────────
-        if wants_limit:
-            with _conn() as con:
-                rows = con.execute(
-                    "SELECT travel_type, min_person_count, max_person_count "
-                    "FROM package_limitations WHERE package_id = ?",
-                    (pid,)
-                ).fetchall()
-            if not rows:
-                return f"I don't have group limitation details for '{pkg_name}' yet."
-            lines = [f"Group & travel-type options for **{pkg_name}**:\n"]
-            for r in rows:
-                mx = r["max_person_count"] if r["max_person_count"] else "unlimited"
-                lines.append(
-                    f"  • {r['travel_type']}: {r['min_person_count']}–{mx} person(s)"
-                )
-            return "\n".join(lines)
-
-        # ── Full details (default) ────────────────────────────────────────
+        # ── Full details (default) ───────────────────────────────────────
         with _conn() as con:
             lims = con.execute(
                 "SELECT travel_type, min_person_count, max_person_count "
@@ -360,15 +361,125 @@ def fetch_package_detail(name: str, user_input: str) -> str:
     except sqlite3.Error as e:
         return f"I had trouble fetching package details ({e}). Please try again."
 
+# ---------------------------------------------------------------------------
+# fetch_itinerary  — dedicated handler for inquire_itinerary intent
+# ---------------------------------------------------------------------------
+
+def fetch_itinerary(user_input: str) -> str:
+    """
+    Fetch and return the itinerary for the package identified in user_input.
+
+    If no specific package can be identified, asks the user to clarify.
+    Queries package_itineraries joined through tour_packages.
+    """
+    matched = fuzzy_match_package(user_input)
+
+    if not matched:
+        return _prompt_for_package_name()
+
+    try:
+        with _conn() as con:
+            pid_row = con.execute(
+                "SELECT id FROM tour_packages WHERE package_name = ?", (matched,)
+            ).fetchone()
+
+            if not pid_row:
+                return f"I couldn't find a package named '{matched}'."
+
+            rows = con.execute(
+                "SELECT travel_type, itinerary_details "
+                "FROM package_itineraries WHERE package_id = ? "
+                "ORDER BY travel_type",
+                (pid_row["id"],)
+            ).fetchall()
+
+        if not rows:
+            return (
+                f"I don't have a detailed itinerary for the **{matched}** package yet.\n"
+                "Please contact us directly for the full day-by-day plan."
+            )
+
+        lines = [f"Itinerary for **{matched}**:\n"]
+        for r in rows:
+            lines.append(f"  ▸ Travel Type: {r['travel_type']}")
+            lines.append(f"{r['itinerary_details']}\n")
+
+        lines.append("Would you like to book this package or need any other details?")
+        return "\n".join(lines)
+
+    except sqlite3.Error as e:
+        return f"I had trouble fetching the itinerary ({e}). Please try again."
+
+# ---------------------------------------------------------------------------
+# fetch_limitations  — dedicated handler for inquire_limitations intent
+# ---------------------------------------------------------------------------
+
+def fetch_limitations(user_input: str) -> str:
+    """
+    Fetch and return group size / travel-type limitations for a package.
+
+    If no specific package can be identified, asks the user to clarify.
+    Queries package_limitations joined through tour_packages.
+    """
+    matched = fuzzy_match_package(user_input)
+
+    if not matched:
+        return _prompt_for_package_name()
+
+    try:
+        with _conn() as con:
+            pid_row = con.execute(
+                "SELECT id FROM tour_packages WHERE package_name = ?", (matched,)
+            ).fetchone()
+
+            if not pid_row:
+                return f"I couldn't find a package named '{matched}'."
+
+            rows = con.execute(
+                "SELECT travel_type, min_person_count, max_person_count "
+                "FROM package_limitations WHERE package_id = ? "
+                "ORDER BY travel_type",
+                (pid_row["id"],)
+            ).fetchall()
+
+        if not rows:
+            return (
+                f"I don't have group limitation details for the **{matched}** package yet.\n"
+                "Please contact us directly for availability information."
+            )
+
+        lines = [f"Group & travel-type options for **{matched}**:\n"]
+        for r in rows:
+            mx = r["max_person_count"] if r["max_person_count"] else "unlimited"
+            lines.append(
+                f"  • {r['travel_type']}: {r['min_person_count']}–{mx} person(s)"
+            )
+
+        lines.append(
+            "\nWould you like full package details, the itinerary, or to make a booking?"
+        )
+        return "\n".join(lines)
+
+    except sqlite3.Error as e:
+        return f"I had trouble fetching limitation details ({e}). Please try again."
+
+# ---------------------------------------------------------------------------
+# handle_packages_intent  — routes general package queries
+# ---------------------------------------------------------------------------
 
 def handle_packages_intent(user_input: str) -> tuple[str, bool]:
     """
     Route a tour-package query to the correct fetch function.
 
+    Detects list vs. specific-package requests and further delegates
+    itinerary / limitation sub-queries to their own functions so that
+    the logic stays clean when these intents fire via the packages tag.
+
     Returns (response_text, should_learn).
     should_learn is always False — package data is admin-managed.
     """
     il = user_input.lower()
+
     wants_list = any(k in il for k in [
         "list", "all", "show", "available", "options",
         "what tours", "what packages", "what trips", "what do you have",
@@ -377,6 +488,17 @@ def handle_packages_intent(user_input: str) -> tuple[str, bool]:
 
     if wants_list:
         return fetch_package_list(), False
+
+    # Delegate sub-intents if keywords are present
+    if any(k in il for k in ["itinerary", "schedule", "day by day", "programme", "plan"]):
+        return fetch_itinerary(user_input), False
+
+    if any(k in il for k in [
+        "limitation", "limit", "min", "max", "pax", "group",
+        "solo", "couple", "family", "people", "person", "travel type",
+        "maximum", "minimum",
+    ]):
+        return fetch_limitations(user_input), False
 
     matched = fuzzy_match_package(il)
     if matched:
@@ -459,7 +581,6 @@ def fetch_company_info(user_input: str) -> str:
 # Booking flow
 # ---------------------------------------------------------------------------
 
-# Ordered list of fields to collect from the user
 _BOOKING_STEPS = [
     "customer_name",
     "email",
@@ -664,13 +785,21 @@ def handle_booking_step(state: dict, user_input: str) -> tuple[str, dict]:
         if tt:
             mn, mx = _get_pax_limits(data["package_name"], tt)
             if pax < mn:
-                return f"This option requires at least {mn} person(s). Please enter a higher number.", state
+                return (
+                    f"This option requires at least {mn} person(s). "
+                    "Please enter a higher number.",
+                    state,
+                )
             if mx and pax > mx:
-                return f"This option allows a maximum of {mx} person(s). Please enter a lower number.", state
+                return (
+                    f"This option allows a maximum of {mx} person(s). "
+                    "Please enter a lower number.",
+                    state,
+                )
         data["pax_count"] = pax
 
     elif step == "travel_type":
-        valid = _get_travel_types(data["package_name"])
+        valid      = _get_travel_types(data["package_name"])
         matched_tt = next((t for t in valid if t.lower() == il.lower()), None)
         if not matched_tt:
             types_str = ", ".join(valid) if valid else "N/A"
@@ -821,6 +950,41 @@ def run_model(sentence: str) -> tuple[str, float]:
     return tags[pred.item()], conf.item()
 
 # ---------------------------------------------------------------------------
+# Dispatch helper — maps a tag to its handler
+# ---------------------------------------------------------------------------
+
+def _dispatch_tag(tag: str, sentence: str, booking_state: dict) -> tuple[str | None, dict]:
+    """
+    Execute the correct handler for a confirmed intent tag.
+
+    Returns (reply, booking_state).
+    reply is None only when the tag is unrecognised (falls through to intents.json).
+    """
+    if tag == PACKAGES_TAG:
+        reply, _ = handle_packages_intent(sentence)
+        return reply, booking_state
+
+    if tag == ITINERARY_TAG:
+        return fetch_itinerary(sentence), booking_state
+
+    if tag == LIMITS_TAG:
+        return fetch_limitations(sentence), booking_state
+
+    if tag == COMPANY_TAG:
+        return fetch_company_info(sentence), booking_state
+
+    if tag == BOOKING_TAG:
+        reply, new_state = start_booking_flow(sentence)
+        return reply, new_state
+
+    # Standard intents.json response
+    for intent in intents_data["intents"]:
+        if intent["tag"] == tag:
+            return random.choice(intent["responses"]), booking_state
+
+    return None, booking_state   # tag not found anywhere
+
+# ---------------------------------------------------------------------------
 # Main chat loop
 # ---------------------------------------------------------------------------
 
@@ -867,7 +1031,6 @@ def main() -> None:
         # =================================================================
         if booking_state.get("active"):
             if booking_state.get("awaiting_package"):
-                # We're waiting for the user to name a package
                 matched = fuzzy_match_package(raw)
                 if matched:
                     travel_types = _get_travel_types(matched)
@@ -905,24 +1068,20 @@ def main() -> None:
         # 2. CLARIFICATION STATE
         # =================================================================
         if is_clarifying:
-            yes = any(w in raw.lower() for w in ["yes", "yeah", "yep", "correct", "right", "sure", "ok"])
-            no  = any(w in raw.lower() for w in ["no", "nope", "wrong", "not", "incorrect"])
+            yes = any(w in raw.lower() for w in [
+                "yes", "yeah", "yep", "correct", "right", "sure", "ok"
+            ])
+            no  = any(w in raw.lower() for w in [
+                "no", "nope", "wrong", "not", "incorrect"
+            ])
 
             if yes:
                 is_clarifying = False
-                if clarify_tag == PACKAGES_TAG:
-                    reply, _ = handle_packages_intent(clarify_sentence)
+                reply, booking_state = _dispatch_tag(
+                    clarify_tag, clarify_sentence, booking_state
+                )
+                if reply:
                     print(f"{BOT_NAME}: {reply}")
-                elif clarify_tag == COMPANY_TAG:
-                    print(f"{BOT_NAME}: {fetch_company_info(clarify_sentence)}")
-                elif clarify_tag == BOOKING_TAG:
-                    reply, booking_state = start_booking_flow(clarify_sentence)
-                    print(f"{BOT_NAME}: {reply}")
-                else:
-                    for intent in intents_data["intents"]:
-                        if intent["tag"] == clarify_tag:
-                            print(f"{BOT_NAME}: {random.choice(intent['responses'])}")
-                            break
 
             elif no:
                 is_clarifying    = False
@@ -973,22 +1132,15 @@ def main() -> None:
 
         # ── HIGH CONFIDENCE ───────────────────────────────────────────────
         if prob >= CONFIDENCE_HIGH:
-            if tag == PACKAGES_TAG:
-                reply, _ = handle_packages_intent(raw)
+            reply, booking_state = _dispatch_tag(tag, raw, booking_state)
+            if reply:
                 print(f"{BOT_NAME}: {reply}")
-
-            elif tag == COMPANY_TAG:
-                print(f"{BOT_NAME}: {fetch_company_info(raw)}")
-
-            elif tag == BOOKING_TAG:
-                reply, booking_state = start_booking_flow(raw)
-                print(f"{BOT_NAME}: {reply}")
-
             else:
-                for intent in intents_data["intents"]:
-                    if intent["tag"] == tag:
-                        print(f"{BOT_NAME}: {random.choice(intent['responses'])}")
-                        break
+                # Tag exists in model but not in intents.json — safe fallback
+                print(
+                    f"{BOT_NAME}: I understand your question but I'm not sure how "
+                    "to respond. Could you rephrase?"
+                )
 
         # ── MEDIUM CONFIDENCE — ask for clarification ─────────────────────
         elif prob >= CONFIDENCE_MEDIUM:
@@ -1004,11 +1156,11 @@ def main() -> None:
         # ── LOW CONFIDENCE ────────────────────────────────────────────────
         else:
             if is_admin_data_query(raw, tag):
-                # Query is about managed DB content — redirect, don't learn
+                # Query targets admin-managed DB content — redirect, never learn
                 print(
                     f"{BOT_NAME}: I'm not sure about that specific detail. "
                     "You can ask me to list packages, check pricing, view an itinerary, "
-                    "or contact us directly for more help!"
+                    "check group limitations, or contact us directly for more help!"
                 )
             else:
                 # Unknown general topic — enter learning mode
