@@ -31,3 +31,11 @@ dist-ssr
 
 # Venv
 .venv
+
+Pycache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.pycache/
+*$py.class
