@@ -32,7 +32,6 @@ from handlers.tour_handler import (
     handle_inquire_packages,
 )
 
-# NLTK resource bootstrap
 for _res in ("punkt", "wordnet", "omw-1.4", "punkt_tab"):
     try:
         nltk.data.find(
@@ -340,14 +339,6 @@ def dispatch_tag(tag: str, sentence: str, booking_state: dict) -> tuple[str | No
 
     return get_standard_response(tag, intents_data), booking_state
 
-
-# --- ඉහතින් ඇති ඔබගේ පැරණි කේතය (imports, model loading, booking functions, dispatch_tag) කිසිවක් වෙනස් නොකර එලෙසම තබන්න ---
-
-# ==========================================
-# STATE MANAGEMENT (GUI එක සඳහා මතකය තබා ගැනීම)
-# ==========================================
-# GUI එකෙන් එක් එක් පණිවිඩය එවන විට, Chatbot එකට පෙර සිදුවූ දේ මතක තබා ගැනීමට මෙම variables උපකාරී වේ.
-
 learning_state = LearningState()
 is_clarifying = False
 clarify_tag = ""
@@ -356,10 +347,6 @@ booking_state: dict = {}
 
 
 def get_bot_response(raw: str) -> str:
-    """
-    GUI එක මඟින් පරිශීලකයාගේ පණිවිඩය (raw) මෙම function එකට එවනු ලබයි.
-    මෙය අදාළ තර්කනයන් හරහා ගොස් අවසාන පිළිතුර String එකක් ලෙස ආපසු (return) ලබා දෙයි.
-    """
     global learning_state, is_clarifying, clarify_tag, clarify_sentence, booking_state
 
     raw = raw.strip()
@@ -369,7 +356,6 @@ def get_bot_response(raw: str) -> str:
     if raw.lower() in {"quit", "exit"}:
         return "Goodbye! Hope to see you again soon. 🌴"
 
-    # 1. BOOKING STATE: පරිශීලකයා දැනටමත් Tour එකක් වෙන්කරමින් සිටී නම්
     if booking_state.get("active"):
         if booking_state.get("awaiting_package"):
             matched = fuzzy_match_package(raw)
@@ -401,7 +387,6 @@ def get_bot_response(raw: str) -> str:
             reply, booking_state = handle_booking_step(booking_state, raw)
             return reply
 
-    # 2. CLARIFYING STATE: Bot ට හරියටම තේරුණේ නැති වෙලාවට අහන ප්‍රශ්නයට පිළිතුර
     if is_clarifying:
         yes = any(w in raw.lower() for w in ["yes", "yeah", "yep", "correct", "right", "sure", "ok"])
         no = any(w in raw.lower() for w in ["no", "nope", "wrong", "not", "incorrect"])
@@ -421,7 +406,6 @@ def get_bot_response(raw: str) -> str:
             friendly = clarify_tag.replace("_", " ")
             return f"I'm not sure — did you mean something about '{friendly}'? (yes / no)"
 
-    # 3. LEARNING STATE: අලුත් දෙයක් ඉගෙන ගන්නා අවස්ථාව
     if learning_state.is_learning:
         reply, learning_state = capture_learning_answer(
             raw,
@@ -431,12 +415,10 @@ def get_bot_response(raw: str) -> str:
         )
         return reply
 
-    # 4. LEARNED FACTS LOOKUP: කලින් ඉගෙනගත් දේවල් වලින් පිළිතුරක් තිබේදැයි බැලීම
     learned = lookup_learned_fact(raw, fuzzy_score, FUZZY_FACT_THRESHOLD)
     if learned:
         return learned
 
-    # 5. NORMAL INFERENCE: PyTorch Model එක හරහා ප්‍රශ්නය යැවීම
     tag, prob = run_model(raw)
 
     if prob >= CONFIDENCE_HIGH:
@@ -454,10 +436,6 @@ def get_bot_response(raw: str) -> str:
         reply, learning_state = handle_low_confidence(raw, tag, ADMIN_DATA_TAGS)
         return reply
 
-
-# ==========================================
-# CLI TESTING (Terminal එකෙන් පරීක්ෂා කිරීම සඳහා පමණි)
-# ==========================================
 if __name__ == "__main__":
     print(f"\n{'='*58}")
     print(f"  {BOT_NAME} — Sri Lanka Tourism Assistant")
@@ -471,7 +449,6 @@ if __name__ == "__main__":
                 print(f"{BOT_NAME}: Goodbye! Have a wonderful trip. 🌴")
                 break
             
-            # Function එක Call කිරීම
             response = get_bot_response(user_input)
             print(f"{BOT_NAME}: {response}")
             
