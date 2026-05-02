@@ -317,13 +317,14 @@ def save_booking(data: dict) -> bool:
             con.execute(
                 """
                 INSERT INTO bookings
-                    (package_id, customer_name, email, phone_number,
+                    (package_id, user_id, customer_name, email, phone_number,
                      travel_date, pax_count, travel_type, remarks,
                      admin_approval_status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
                 """,
                 (
                     pid_row["id"],
+                    data['user_id'],
                     data["customer_name"],
                     data["email"],
                     data.get("phone_number") or None,
