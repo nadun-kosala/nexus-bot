@@ -9,6 +9,17 @@ SEED_FILE_PATH = os.path.join(BASE_DIR, "seed_data.json")
 
 def create_tables(cursor):
     """Creates the necessary database tables if they do not exist."""
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            first_name TEXT NOT NULL,
+            last_name TEXT NOT NULL,
+            email TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
     
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS tour_packages (
@@ -45,16 +56,18 @@ def create_tables(cursor):
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS bookings (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            package_id INTEGER,
+            user_id INTEGER NOT NULL,
+            package_id INTEGER NOT NULL,
             customer_name TEXT NOT NULL,
-            email TEXT NOT NULL,
+            email TEXT NOT NULL, 
             phone_number TEXT,
             travel_date TEXT NOT NULL,
             pax_count INTEGER NOT NULL,
             travel_type TEXT,
             remarks TEXT,
             admin_approval_status TEXT DEFAULT 'pending',
-            FOREIGN KEY(package_id) REFERENCES tour_packages(id)
+            FOREIGN KEY(package_id) REFERENCES tour_packages(id),
+            FOREIGN KEY(user_id) REFERENCES users(id)
         )
     """)
 

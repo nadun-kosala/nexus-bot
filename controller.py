@@ -32,6 +32,10 @@ from handlers.tour_handler import (
     handle_inquire_packages,
 )
 
+# අලුතින් එකතු කළ Auth Handler එක
+from handlers.auth_handler import get_current_user 
+
+# NLTK resource bootstrap
 for _res in ("punkt", "wordnet", "omw-1.4", "punkt_tab"):
     try:
         nltk.data.find(
@@ -79,7 +83,6 @@ def _lemmatize_tokens(tokens: list[str]) -> list[str]:
 
 
 def lemmatized_bag_of_words(sentence: str, all_words: list[str]):
-    """Build a lemmatized bag-of-words vector for the neural net."""
     tokens = _lemmatize_tokens(tokenize(sentence))
     return bag_of_words(tokens, all_words)
 
@@ -151,14 +154,10 @@ def _booking_summary(data: dict) -> str:
 
 
 def handle_booking_step(state: dict, user_input: str) -> tuple[str, dict]:
-    """Advance the booking state machine by one step."""
     il = user_input.strip()
 
     if il.lower() in CANCEL_WORDS:
-        return (
-            "Booking cancelled. Feel free to ask me anything else!",
-            {"active": False},
-        )
+        return ("Booking cancelled. Feel free to ask me anything else!", {"active": False})
 
     if state.get("awaiting_confirm"):
         yes = any(w in il.lower() for w in ["yes", "yeah", "yep", "confirm", "ok", "sure"])
@@ -168,20 +167,12 @@ def handle_booking_step(state: dict, user_input: str) -> tuple[str, dict]:
             if save_booking(state["data"]):
                 return (
                     "✅ Your booking has been submitted and is awaiting admin approval.\n"
-                    "We'll contact you at the email address you provided. "
-                    "Thank you for choosing Nexus! 🌴",
+                    "We'll contact you at the email address you provided. Thank you for choosing Nexus! 🌴",
                     {"active": False},
                 )
-            return (
-                "❌ There was a problem saving your booking. "
-                "Please try again or contact us directly.",
-                {"active": False},
-            )
+            return ("❌ There was a problem saving your booking. Please try again or contact us directly.", {"active": False})
         if no:
-            return (
-                "Booking not confirmed. Would you like to start over?",
-                {"active": False},
-            )
+            return ("Booking not confirmed. Would you like to start over?", {"active": False})
         return "Please reply 'yes' to confirm or 'no' to cancel.", state
 
     step = state["current_step"]
@@ -202,10 +193,7 @@ def handle_booking_step(state: dict, user_input: str) -> tuple[str, dict]:
 
     elif step == "travel_date":
         if not _DATE_RE.match(il):
-            return (
-                "Please use the format YYYY-MM-DD (e.g. 2025-08-15).",
-                state,
-            )
+            return ("Please use the format YYYY-MM-DD (e.g. 2025-08-15).", state)
         data["travel_date"] = il
 
     elif step == "pax_count":
@@ -216,17 +204,9 @@ def handle_booking_step(state: dict, user_input: str) -> tuple[str, dict]:
         if tt:
             mn, mx = get_pax_limits(data["package_name"], tt)
             if pax < mn:
-                return (
-                    f"This option requires at least {mn} person(s). "
-                    "Please enter a higher number.",
-                    state,
-                )
+                return (f"This option requires at least {mn} person(s). Please enter a higher number.", state)
             if mx and pax > mx:
-                return (
-                    f"This option allows a maximum of {mx} person(s). "
-                    "Please enter a lower number.",
-                    state,
-                )
+                return (f"This option allows a maximum of {mx} person(s). Please enter a lower number.", state)
         data["pax_count"] = pax
 
     elif step == "travel_type":
@@ -234,18 +214,14 @@ def handle_booking_step(state: dict, user_input: str) -> tuple[str, dict]:
         matched_tt = next((t for t in valid if t.lower() == il.lower()), None)
         if not matched_tt:
             types_str = ", ".join(valid) if valid else "N/A"
-            return (
-                f"Please choose one of the available travel types: {types_str}",
-                state,
-            )
+            return (f"Please choose one of the available travel types: {types_str}", state)
         data["travel_type"] = matched_tt
         if "pax_count" in data:
             mn, mx = get_pax_limits(data["package_name"], matched_tt)
             if data["pax_count"] < mn or (mx and data["pax_count"] > mx):
                 mx_str = "unlimited" if not mx else str(mx)
                 return (
-                    f"The '{matched_tt}' option requires {mn}–{mx_str} persons, "
-                    f"but you entered {data['pax_count']}.\n"
+                    f"The '{matched_tt}' option requires {mn}–{mx_str} persons, but you entered {data['pax_count']}.\n"
                     "Please restart the booking with the correct group size.",
                     {"active": False},
                 )
@@ -275,40 +251,54 @@ def handle_booking_step(state: dict, user_input: str) -> tuple[str, dict]:
     return _booking_summary(data), state
 
 
-def start_booking_flow(user_input: str) -> tuple[str, dict]:
-    """Initialise a booking flow from a booking-intent trigger."""
+def start_booking_flow(user_input: str, user_payload: dict) -> tuple[str, dict]:
+    """Initialise a booking flow from a booking-intent trigger using authenticated user data."""
     matched = fuzzy_match_package(user_input)
+
+    # පරිශීලකයාගේ තොරතුරු ලබා ගැනීම (Name, Email, UserID)
+    user_id = user_payload.get("user_id")
+    first_name = user_payload.get("first_name", "")
+    last_name = user_payload.get("last_name", "")
+    email = user_payload.get("email", "")
+    customer_name = f"{first_name} {last_name}".strip()
+
+    base_data = {
+        "user_id": user_id,
+        "customer_name": customer_name,
+        "email": email
+    }
 
     if not matched:
         names = all_package_names()
         pkg_list = "\n".join(f"  • {n}" for n in names) if names else "  (none available)"
         return (
-            f"I'd love to help you book! Which package are you interested in?\n{pkg_list}",
-            {"active": True, "awaiting_package": True, "data": {}},
+            f"I'd love to help you book, {first_name}! Which package are you interested in?\n{pkg_list}",
+            {"active": True, "awaiting_package": True, "data": base_data},
         )
 
     travel_types = get_travel_types(matched)
     tt_info = ", ".join(travel_types) if travel_types else "standard"
+    
+    base_data["package_name"] = matched
 
     state = {
         "active": True,
         "awaiting_package": False,
         "package_name": matched,
-        "current_step": "customer_name",
+        "current_step": "phone_number", # නම සහ ඊමේල් එක අසන පියවර මඟ හරියි (Skip name and email)
         "awaiting_confirm": False,
-        "data": {"package_name": matched},
+        "data": base_data,
     }
     return (
-        f"Great choice! Let's book the **{matched}** package. 🎉\n"
+        f"Great choice! Let's book the **{matched}** package, {first_name}. 🎉\n"
         f"Available travel types: {tt_info}\n\n"
         "I'll need a few details from you. Type 'cancel' at any time to stop.\n\n"
-        f"{_BOOKING_PROMPTS['customer_name']}",
+        f"{_BOOKING_PROMPTS['phone_number']}",
         state,
     )
 
 
 def run_model(sentence: str) -> tuple[str, float]:
-    """Tokenise, vectorise (lemmatized BoW), run model; return (tag, confidence)."""
     x = lemmatized_bag_of_words(sentence, all_words)
     x = torch.from_numpy(x.reshape(1, -1)).float().to(device)
     with torch.no_grad():
@@ -318,8 +308,7 @@ def run_model(sentence: str) -> tuple[str, float]:
     return tags[pred.item()], conf.item()
 
 
-def dispatch_tag(tag: str, sentence: str, booking_state: dict) -> tuple[str | None, dict]:
-    """Execute the correct handler for a confirmed intent tag."""
+def dispatch_tag(tag: str, sentence: str, booking_state: dict, user_payload: dict | None) -> tuple[str | None, dict]:
     if tag == PACKAGES_TAG:
         reply, _ = handle_inquire_packages(sentence)
         return reply, booking_state
@@ -334,10 +323,15 @@ def dispatch_tag(tag: str, sentence: str, booking_state: dict) -> tuple[str | No
         return fetch_company_info(sentence), booking_state
 
     if tag == BOOKING_TAG:
-        reply, new_state = start_booking_flow(sentence)
+        # ලොග් වී නොමැති නම් Booking කිරීම අවහිර කිරීම
+        if not user_payload:
+            return "I would love to help you book that! But first, please click 'Sign In' in the top left corner to secure your booking.", booking_state
+        
+        reply, new_state = start_booking_flow(sentence, user_payload)
         return reply, new_state
 
     return get_standard_response(tag, intents_data), booking_state
+
 
 learning_state = LearningState()
 is_clarifying = False
@@ -345,8 +339,8 @@ clarify_tag = ""
 clarify_sentence = ""
 booking_state: dict = {}
 
-
-def get_bot_response(raw: str) -> str:
+# අලුතින් token පරාමිතිය (parameter) එකතු කර ඇත
+def get_bot_response(raw: str, token: str | None = None) -> str:
     global learning_state, is_clarifying, clarify_tag, clarify_sentence, booking_state
 
     raw = raw.strip()
@@ -356,25 +350,35 @@ def get_bot_response(raw: str) -> str:
     if raw.lower() in {"quit", "exit"}:
         return "Goodbye! Hope to see you again soon. 🌴"
 
+    # Token එක හරහා පරිශීලකයා හඳුනා ගැනීම
+    user_payload = None
+    if token:
+        user_payload = get_current_user(token)
+
     if booking_state.get("active"):
         if booking_state.get("awaiting_package"):
             matched = fuzzy_match_package(raw)
             if matched:
                 travel_types = get_travel_types(matched)
                 tt_info = ", ".join(travel_types) if travel_types else "standard"
+                
+                # මුලින් ලබාගත් user_id, නම සහ ඊමේල් ලිපිනය රැගෙන යාම
+                user_data = booking_state.get("data", {})
+                user_data["package_name"] = matched
+
                 booking_state = {
                     "active": True,
                     "awaiting_package": False,
                     "package_name": matched,
-                    "current_step": "customer_name",
+                    "current_step": "phone_number", # අදාළ පියවර මඟ හැරීම
                     "awaiting_confirm": False,
-                    "data": {"package_name": matched},
+                    "data": user_data,
                 }
                 return (
                     f"Perfect — the **{matched}** package! 🎉\n"
                     f"Available travel types: {tt_info}\n\n"
                     "Type 'cancel' at any time to stop.\n\n"
-                    f"{_BOOKING_PROMPTS['customer_name']}"
+                    f"{_BOOKING_PROMPTS['phone_number']}"
                 )
             elif raw.lower() in CANCEL_WORDS:
                 booking_state = {}
@@ -393,7 +397,8 @@ def get_bot_response(raw: str) -> str:
 
         if yes:
             is_clarifying = False
-            reply, booking_state = dispatch_tag(clarify_tag, clarify_sentence, booking_state)
+            # මෙහිදී user_payload එක ලබා දෙන්න
+            reply, booking_state = dispatch_tag(clarify_tag, clarify_sentence, booking_state, user_payload)
             return reply if reply else "I understand your question but I'm not sure how to respond."
 
         elif no:
@@ -422,7 +427,8 @@ def get_bot_response(raw: str) -> str:
     tag, prob = run_model(raw)
 
     if prob >= CONFIDENCE_HIGH:
-        reply, booking_state = dispatch_tag(tag, raw, booking_state)
+        # මෙහිදී user_payload එක ලබා දෙන්න
+        reply, booking_state = dispatch_tag(tag, raw, booking_state, user_payload)
         return reply if reply else "I understand your question but I'm not sure how to respond. Could you rephrase?"
 
     elif prob >= CONFIDENCE_MEDIUM:
@@ -449,7 +455,8 @@ if __name__ == "__main__":
                 print(f"{BOT_NAME}: Goodbye! Have a wonderful trip. 🌴")
                 break
             
-            response = get_bot_response(user_input)
+            # CLI Testing වලදී Guest (token=None) ලෙස ක්‍රියාත්මක වේ
+            response = get_bot_response(user_input, token=None)
             print(f"{BOT_NAME}: {response}")
             
         except (EOFError, KeyboardInterrupt):

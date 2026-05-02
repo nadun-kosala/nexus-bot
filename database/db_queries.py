@@ -385,3 +385,33 @@ def save_learned_fact(question: str, answer: str) -> None:
             con.commit()
     except sqlite3.Error as e:
         print(f"[main.py] save_learned_fact error: {e}")
+
+
+# -- User account related helpers used by auth_handler.py ------------------
+def insert_user(first_name: str, last_name: str, email: str, password_hash: str) -> bool:
+    """Insert a new user. Returns True on success, False if email exists or on error."""
+    try:
+        with get_connection() as con:
+            con.execute(
+                "INSERT INTO users (first_name, last_name, email, password_hash) VALUES (?, ?, ?, ?)",
+                (first_name.strip(), last_name.strip(), email.strip().lower(), password_hash),
+            )
+            con.commit()
+        return True
+    except sqlite3.IntegrityError:
+        # email unique constraint
+        return False
+    except sqlite3.Error as e:
+        print(f"[db_queries] insert_user error: {e}")
+        return False
+
+
+def fetch_user_by_email(email: str) -> dict | None:
+    """Return user row as dict-like (via sqlite3.Row) or None if not found."""
+    try:
+        with get_connection() as con:
+            row = con.execute("SELECT id, first_name, last_name, email, password_hash FROM users WHERE email = ?", (email.strip().lower(),)).fetchone()
+        return dict(row) if row else None
+    except sqlite3.Error as e:
+        print(f"[db_queries] fetch_user_by_email error: {e}")
+        return None
