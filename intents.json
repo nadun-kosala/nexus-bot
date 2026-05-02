@@ -38,7 +38,7 @@
         "Ayubowan"
       ],
       "responses": [
-        "Hello! I am Nexus, your Werdora Travel assistant. How can I help you explore Sri Lanka today?",
+        "Hello! I am Nexus, your Travel assistant. How can I help you explore Sri Lanka today?",
         "Good to see you! Are you looking for a tour package or company information?",
         "Hi there! How can I help you plan your trip?"
       ],
@@ -195,7 +195,7 @@
       "patterns": [
         "Who are you?",
         "What is your company?",
-        "Tell me about Werdora",
+        "Tell me about Nexus Travel",
         "Are you a certified travel agency?",
         "What awards do you have?",
         "How can I contact you?",
@@ -204,7 +204,7 @@
         "What is your email address?",
         "Do you have a Facebook page?",
         "Where can I find your contact details?",
-        "Is Werdora reliable?",
+        "Is Nexus Travel reliable?",
         "Who runs these tours?",
         "Give me your contact info"
       ],
