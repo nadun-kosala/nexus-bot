@@ -32,10 +32,8 @@ from handlers.tour_handler import (
     handle_inquire_packages,
 )
 
-# අලුතින් එකතු කළ Auth Handler එක
 from handlers.auth_handler import get_current_user 
 
-# NLTK resource bootstrap
 for _res in ("punkt", "wordnet", "omw-1.4", "punkt_tab"):
     try:
         nltk.data.find(
@@ -255,7 +253,6 @@ def start_booking_flow(user_input: str, user_payload: dict) -> tuple[str, dict]:
     """Initialise a booking flow from a booking-intent trigger using authenticated user data."""
     matched = fuzzy_match_package(user_input)
 
-    # පරිශීලකයාගේ තොරතුරු ලබා ගැනීම (Name, Email, UserID)
     user_id = user_payload.get("user_id")
     first_name = user_payload.get("first_name", "")
     last_name = user_payload.get("last_name", "")
@@ -285,7 +282,7 @@ def start_booking_flow(user_input: str, user_payload: dict) -> tuple[str, dict]:
         "active": True,
         "awaiting_package": False,
         "package_name": matched,
-        "current_step": "phone_number", # නම සහ ඊමේල් එක අසන පියවර මඟ හරියි (Skip name and email)
+        "current_step": "phone_number",
         "awaiting_confirm": False,
         "data": base_data,
     }
@@ -323,7 +320,6 @@ def dispatch_tag(tag: str, sentence: str, booking_state: dict, user_payload: dic
         return fetch_company_info(sentence), booking_state
 
     if tag == BOOKING_TAG:
-        # ලොග් වී නොමැති නම් Booking කිරීම අවහිර කිරීම
         if not user_payload:
             return "I would love to help you book that! But first, please click 'Sign In' in the top left corner to secure your booking.", booking_state
         
@@ -339,7 +335,6 @@ clarify_tag = ""
 clarify_sentence = ""
 booking_state: dict = {}
 
-# අලුතින් token පරාමිතිය (parameter) එකතු කර ඇත
 def get_bot_response(raw: str, token: str | None = None) -> str:
     global learning_state, is_clarifying, clarify_tag, clarify_sentence, booking_state
 
@@ -350,7 +345,6 @@ def get_bot_response(raw: str, token: str | None = None) -> str:
     if raw.lower() in {"quit", "exit"}:
         return "Goodbye! Hope to see you again soon. 🌴"
 
-    # Token එක හරහා පරිශීලකයා හඳුනා ගැනීම
     user_payload = None
     if token:
         user_payload = get_current_user(token)
@@ -362,7 +356,6 @@ def get_bot_response(raw: str, token: str | None = None) -> str:
                 travel_types = get_travel_types(matched)
                 tt_info = ", ".join(travel_types) if travel_types else "standard"
                 
-                # මුලින් ලබාගත් user_id, නම සහ ඊමේල් ලිපිනය රැගෙන යාම
                 user_data = booking_state.get("data", {})
                 user_data["package_name"] = matched
 
@@ -370,7 +363,7 @@ def get_bot_response(raw: str, token: str | None = None) -> str:
                     "active": True,
                     "awaiting_package": False,
                     "package_name": matched,
-                    "current_step": "phone_number", # අදාළ පියවර මඟ හැරීම
+                    "current_step": "phone_number",
                     "awaiting_confirm": False,
                     "data": user_data,
                 }
@@ -397,7 +390,6 @@ def get_bot_response(raw: str, token: str | None = None) -> str:
 
         if yes:
             is_clarifying = False
-            # මෙහිදී user_payload එක ලබා දෙන්න
             reply, booking_state = dispatch_tag(clarify_tag, clarify_sentence, booking_state, user_payload)
             return reply if reply else "I understand your question but I'm not sure how to respond."
 
@@ -427,7 +419,6 @@ def get_bot_response(raw: str, token: str | None = None) -> str:
     tag, prob = run_model(raw)
 
     if prob >= CONFIDENCE_HIGH:
-        # මෙහිදී user_payload එක ලබා දෙන්න
         reply, booking_state = dispatch_tag(tag, raw, booking_state, user_payload)
         return reply if reply else "I understand your question but I'm not sure how to respond. Could you rephrase?"
 
@@ -455,7 +446,6 @@ if __name__ == "__main__":
                 print(f"{BOT_NAME}: Goodbye! Have a wonderful trip. 🌴")
                 break
             
-            # CLI Testing වලදී Guest (token=None) ලෙස ක්‍රියාත්මක වේ
             response = get_bot_response(user_input, token=None)
             print(f"{BOT_NAME}: {response}")
             
