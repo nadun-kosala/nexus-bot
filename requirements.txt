@@ -4,3 +4,4 @@ torch>=2.7
 customtkinter>=5.2.2
 PyJWT>=2.12.1
 bcrypt>=5.0.0
+Pillow>=12.2.0
