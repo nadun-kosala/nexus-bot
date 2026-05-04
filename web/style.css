@@ -1,0 +1,170 @@
+/* ============================================================
+   style.css  —  Nexus Theme System
+   Each theme class is applied to <body> via applyTheme().
+   CSS custom properties override the values that Tailwind's
+   arbitrary-value classes reference through var().
+   ============================================================ */
+
+/* ── Base variables (also used by the default dark theme) ── */
+:root {
+  --bg-app:          #0F0F1A;
+  --bg-surface:      #1E1E2E;
+  --bg-raised:       #2A2A3E;
+  --bg-border:       #3A3A52;
+  --clr-brand:       #6C63FF;
+  --clr-brand-light: #8B85FF;
+  --clr-brand-dark:  #4B44CC;
+  --clr-user-bubble: #6C63FF;
+  --clr-user-text:   #ffffff;
+  --clr-bot-bubble:  #2A2A3E;
+  --clr-bot-text:    #e2e8f0;
+  --clr-accent:      #A78BFA;
+}
+
+/* ── Theme: Dark (default) ─────────────────────────────── */
+body.theme-dark {
+  --bg-app:          #0F0F1A;
+  --bg-surface:      #1E1E2E;
+  --bg-raised:       #2A2A3E;
+  --bg-border:       #3A3A52;
+  --clr-brand:       #6C63FF;
+  --clr-brand-light: #8B85FF;
+  --clr-brand-dark:  #4B44CC;
+  --clr-user-bubble: #6C63FF;
+  --clr-user-text:   #ffffff;
+  --clr-bot-bubble:  #2A2A3E;
+  --clr-bot-text:    #e2e8f0;
+  --clr-accent:      #A78BFA;
+  background-color: var(--bg-app);
+}
+
+/* ── Theme: Ocean Blue ─────────────────────────────────── */
+body.theme-ocean {
+  --bg-app:          #03111F;
+  --bg-surface:      #06243A;
+  --bg-raised:       #0A3555;
+  --bg-border:       #144E78;
+  --clr-brand:       #0EA5E9;
+  --clr-brand-light: #38BDF8;
+  --clr-brand-dark:  #0284C7;
+  --clr-user-bubble: #0EA5E9;
+  --clr-user-text:   #ffffff;
+  --clr-bot-bubble:  #0A3555;
+  --clr-bot-text:    #BAE6FD;
+  --clr-accent:      #7DD3FC;
+  background-color: var(--bg-app);
+}
+
+/* ── Theme: Forest Green ───────────────────────────────── */
+body.theme-forest {
+  --bg-app:          #081208;
+  --bg-surface:      #0F2410;
+  --bg-raised:       #183519;
+  --bg-border:       #264D28;
+  --clr-brand:       #22C55E;
+  --clr-brand-light: #4ADE80;
+  --clr-brand-dark:  #16A34A;
+  --clr-user-bubble: #22C55E;
+  --clr-user-text:   #052E16;
+  --clr-bot-bubble:  #183519;
+  --clr-bot-text:    #BBF7D0;
+  --clr-accent:      #86EFAC;
+  background-color: var(--bg-app);
+}
+
+/* ── Theme: Sunset Rose ────────────────────────────────── */
+body.theme-sunset {
+  --bg-app:          #1A0A10;
+  --bg-surface:      #2D121B;
+  --bg-raised:       #3D1827;
+  --bg-border:       #5C2238;
+  --clr-brand:       #F43F5E;
+  --clr-brand-light: #FB7185;
+  --clr-brand-dark:  #BE123C;
+  --clr-user-bubble: #F43F5E;
+  --clr-user-text:   #ffffff;
+  --clr-bot-bubble:  #3D1827;
+  --clr-bot-text:    #FECDD3;
+  --clr-accent:      #FDA4AF;
+  background-color: var(--bg-app);
+}
+
+/* ── Apply CSS variables to the app shell & bubbles ─────── */
+body #app-shell {
+  background-color: var(--bg-surface);
+}
+
+body header {
+  background-color: var(--bg-raised);
+  border-bottom-color: var(--bg-border);
+}
+
+body #chat-messages .bg-surface-raised,
+body .bg-surface-raised {
+  background-color: var(--bg-raised) !important;
+  border-color: var(--bg-border) !important;
+}
+
+body #app-shell .bg-surface {
+  background-color: var(--bg-surface) !important;
+}
+
+/* User chat bubble */
+body #chat-messages .bg-brand {
+  background-color: var(--clr-user-bubble) !important;
+  color: var(--clr-user-text) !important;
+}
+
+/* Bot chat bubble */
+body #chat-messages .bg-surface-raised {
+  background-color: var(--clr-bot-bubble) !important;
+}
+body #chat-messages .bot-content,
+body #chat-messages .bot-content p {
+  color: var(--clr-bot-text) !important;
+}
+
+/* Input bar & borders */
+body .border-surface-border {
+  border-color: var(--bg-border) !important;
+}
+body .bg-surface {
+  background-color: var(--bg-surface) !important;
+}
+
+/* Brand accent elements */
+body .text-brand    { color: var(--clr-brand) !important; }
+body .bg-brand      { background-color: var(--clr-brand) !important; }
+body .border-brand  { border-color: var(--clr-brand) !important; }
+
+/* Gradient text accent */
+body .gradient-text {
+  background-image: linear-gradient(135deg, var(--clr-brand), var(--clr-accent)) !important;
+}
+
+/* Status bar pulsing dot */
+body .bg-green-400 { background-color: var(--clr-brand-light) !important; }
+
+/* ── Swatch UI helper classes ───────────────────────────── */
+.theme-swatch {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  cursor: pointer;
+  border: 3px solid transparent;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+  flex-shrink: 0;
+}
+.theme-swatch:hover {
+  transform: scale(1.12);
+}
+.theme-swatch.active {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 4px rgba(255,255,255,0.25), 0 2px 6px rgba(0,0,0,0.4);
+}
+
+.swatch-dark   { background: conic-gradient(#6C63FF 0 50%, #0F0F1A 50%); }
+.swatch-ocean  { background: conic-gradient(#0EA5E9 0 50%, #03111F 50%); }
+.swatch-forest { background: conic-gradient(#22C55E 0 50%, #081208 50%); }
+.swatch-sunset { background: conic-gradient(#F43F5E 0 50%, #1A0A10 50%); }

@@ -416,3 +416,73 @@ def fetch_user_by_email(email: str) -> dict | None:
     except sqlite3.Error as e:
         print(f"[db_queries] fetch_user_by_email error: {e}")
         return None
+
+
+# ---------------------------------------------------------------------------
+# User Preferences helpers
+# ---------------------------------------------------------------------------
+
+DEFAULT_THEME = "theme-dark"
+
+
+def _ensure_preferences_table(con: sqlite3.Connection) -> None:
+    """Create user_preferences table if it does not yet exist."""
+    con.execute(
+        """
+        CREATE TABLE IF NOT EXISTS user_preferences (
+            id      INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL UNIQUE,
+            theme_id TEXT NOT NULL DEFAULT 'theme-dark',
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+        """
+    )
+
+
+def get_user_preferences(user_id: int) -> dict:
+    """
+    Return the preferences dict for user_id.
+    If no row exists yet, inserts a default row first.
+    """
+    try:
+        with get_connection() as con:
+            _ensure_preferences_table(con)
+            row = con.execute(
+                "SELECT theme_id FROM user_preferences WHERE user_id = ?",
+                (user_id,),
+            ).fetchone()
+            if row is None:
+                con.execute(
+                    "INSERT INTO user_preferences (user_id, theme_id) VALUES (?, ?)",
+                    (user_id, DEFAULT_THEME),
+                )
+                con.commit()
+                return {"theme_id": DEFAULT_THEME}
+            return {"theme_id": row["theme_id"]}
+    except sqlite3.Error as e:
+        print(f"[db_queries] get_user_preferences error: {e}")
+        return {"theme_id": DEFAULT_THEME}
+
+
+def update_user_theme(user_id: int, theme_id: str) -> bool:
+    """
+    Persist a new theme_id for user_id.
+    Uses UPSERT so it works even if no preference row exists yet.
+    Returns True on success, False on error.
+    """
+    try:
+        with get_connection() as con:
+            _ensure_preferences_table(con)
+            con.execute(
+                """
+                INSERT INTO user_preferences (user_id, theme_id)
+                VALUES (?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET theme_id = excluded.theme_id
+                """,
+                (user_id, theme_id),
+            )
+            con.commit()
+        return True
+    except sqlite3.Error as e:
+        print(f"[db_queries] update_user_theme error: {e}")
+        return False

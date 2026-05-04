@@ -15,9 +15,11 @@ from database.db_queries import (
     fetch_company_info,
     get_pax_limits,
     get_travel_types,
+    get_user_preferences,
     lookup_learned_fact,
     save_booking,
     save_learned_fact,
+    update_user_theme,
 )
 from handlers.general_handler import get_standard_response
 from handlers.learning_handler import (
@@ -471,9 +473,16 @@ def get_bot_response_js(raw: str, token: str | None = None) -> dict:
 
 @eel.expose
 def login_user_js(email: str, password: str) -> dict:
-    """Expose login_user to JavaScript. Returns {ok, data} dict."""
+    """Expose login_user to JavaScript. Returns {ok, data} dict including theme_id."""
     ok, result = login_user(email, password)
     if ok:
+        # Fetch the user's saved theme so the frontend can apply it immediately
+        user_payload = get_current_user(result["token"])
+        theme_id = "theme-dark"
+        if user_payload:
+            prefs = get_user_preferences(user_payload["user_id"])
+            theme_id = prefs.get("theme_id", "theme-dark")
+        result["theme_id"] = theme_id
         return {"ok": True, "data": result}
     return {"ok": False, "error": result}
 
@@ -483,6 +492,26 @@ def register_user_js(first_name: str, last_name: str, email: str, password: str)
     """Expose register_user to JavaScript. Returns {ok, message} dict."""
     ok, message = register_user(first_name, last_name, email, password)
     return {"ok": ok, "message": message}
+
+
+@eel.expose
+def get_preferences_js(token: str) -> dict:
+    """Return the current user's preferences dict. Requires a valid JWT token."""
+    user_payload = get_current_user(token)
+    if not user_payload:
+        return {"ok": False, "error": "Invalid or expired token."}
+    prefs = get_user_preferences(user_payload["user_id"])
+    return {"ok": True, "data": prefs}
+
+
+@eel.expose
+def update_theme_js(token: str, theme_id: str) -> dict:
+    """Persist a new theme_id for the authenticated user."""
+    user_payload = get_current_user(token)
+    if not user_payload:
+        return {"ok": False, "error": "Invalid or expired token."}
+    ok = update_user_theme(user_payload["user_id"], theme_id)
+    return {"ok": ok}
 
 
 # ---------------------------------------------------------------------------

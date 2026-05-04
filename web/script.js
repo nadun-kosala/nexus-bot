@@ -5,6 +5,44 @@
 // ── Constants ──────────────────────────────────────────────
 const LS_TOKEN = 'nexus_token';
 const LS_USER  = 'nexus_user';
+const LS_THEME = 'nexus_theme';
+
+const VALID_THEMES = ['theme-dark', 'theme-ocean', 'theme-forest', 'theme-sunset'];
+
+
+// ── Theme system ─────────────────────────────────────
+
+/**
+ * Apply themeId by setting it as the sole theme class on <body>.
+ * Also updates the active state of the colour swatches.
+ */
+function applyTheme(themeId) {
+  const id = VALID_THEMES.includes(themeId) ? themeId : 'theme-dark';
+  // Remove all existing theme classes and apply the new one
+  document.body.classList.remove(...VALID_THEMES);
+  document.body.classList.add(id);
+  // Sync swatch active ring
+  VALID_THEMES.forEach(t => {
+    const el = document.getElementById(`swatch-${t}`);
+    if (el) el.classList.toggle('active', t === id);
+  });
+}
+
+/**
+ * Called when a user clicks a swatch in the Profile view.
+ * Immediately previews the theme and persists it to the DB.
+ */
+async function selectTheme(themeId) {
+  applyTheme(themeId);
+  localStorage.setItem(LS_THEME, themeId);
+  const token = loadToken();
+  if (!token) return;          // guest — just apply locally, no DB call
+  try {
+    await eel.update_theme_js(token, themeId)();
+  } catch (err) {
+    console.error('[Nexus] update_theme_js error:', err);
+  }
+}
 
 // ── DOM refs ───────────────────────────────────────────────
 const views = {
@@ -325,8 +363,11 @@ async function handleLogin() {
   try {
     const result = await eel.login_user_js(email, password)();
     if (result.ok) {
+      const themeId = result.data.theme_id || 'theme-dark';
       const userData = { name: result.data.name, email: result.data.email };
       saveSession(result.data.token, userData);
+      localStorage.setItem(LS_THEME, themeId);
+      applyTheme(themeId);
       refreshAuthUI();
       // Clear fields
       document.getElementById('login-email').value    = '';
@@ -387,6 +428,8 @@ async function handleRegister() {
 // ── Logout ─────────────────────────────────────────────────
 function handleLogout() {
   clearSession();
+  localStorage.removeItem(LS_THEME);
+  applyTheme('theme-dark');    // reset to default on sign-out
   refreshAuthUI();
   showView('chat');
   renderText('You have been signed out. See you again soon! 👋');
@@ -394,6 +437,10 @@ function handleLogout() {
 
 // ── Initialise on page load ────────────────────────────────
 (function init() {
+  // Restore saved theme before anything is rendered
+  const savedTheme = localStorage.getItem(LS_THEME) || 'theme-dark';
+  applyTheme(savedTheme);
+
   refreshAuthUI();
   showView('chat');
   chatInput.focus();
