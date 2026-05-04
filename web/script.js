@@ -110,37 +110,152 @@ function setLoading(btnId, loading, defaultText) {
   btn.classList.toggle('cursor-not-allowed', loading);
 }
 
+// ── Bot bubble factory ───────────────────────────────────
+const BOT_AVATAR_SVG = `<svg class="w-3.5 h-3.5 text-brand" fill="currentColor" viewBox="0 0 20 20">
+  <path d="M2 5a2 2 0 012-2h7a2 2 0 012 2v4a2 2 0 01-2 2H9l-3 3v-3H4a2 2 0 01-2-2V5z"/>
+  <path d="M15 7v2a4 4 0 01-4 4H9.828l-1.766 1.767c.28.149.599.233.938.233h2l3 3v-3h2a2 2 0 002-2V9a2 2 0 00-2-2h-1z"/>
+</svg>`;
+
+function makeBotAvatar() {
+  const av = document.createElement('div');
+  av.className = 'w-7 h-7 rounded-full bg-brand/20 border border-brand/40 flex items-center justify-center shrink-0 mt-0.5';
+  av.innerHTML = BOT_AVATAR_SVG;
+  return av;
+}
+
+/** Wrap any element in a left-aligned bubble row and append to chat. */
+function appendBotBubble(innerEl) {
+  const wrapper = document.createElement('div');
+  wrapper.className = 'flex items-start gap-2 animate-fade-in';
+  wrapper.appendChild(makeBotAvatar());
+  wrapper.appendChild(innerEl);
+  chatMessages.appendChild(wrapper);
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
 // ── Chat: append message bubble ────────────────────────────
 function appendMessage(text, sender) {
-  // sender: 'user' | 'bot'
   const isUser = sender === 'user';
 
   const wrapper = document.createElement('div');
   wrapper.className = `flex items-start gap-2 animate-fade-in ${isUser ? 'justify-end' : ''}`;
 
-  if (!isUser) {
-    // Bot avatar
-    const av = document.createElement('div');
-    av.className = 'w-7 h-7 rounded-full bg-brand/20 border border-brand/40 flex items-center justify-center shrink-0 mt-0.5';
-    av.innerHTML = `<svg class="w-3.5 h-3.5 text-brand" fill="currentColor" viewBox="0 0 20 20">
-      <path d="M2 5a2 2 0 012-2h7a2 2 0 012 2v4a2 2 0 01-2 2H9l-3 3v-3H4a2 2 0 01-2-2V5z"/>
-      <path d="M15 7v2a4 4 0 01-4 4H9.828l-1.766 1.767c.28.149.599.233.938.233h2l3 3v-3h2a2 2 0 002-2V9a2 2 0 00-2-2h-1z"/>
-    </svg>`;
-    wrapper.appendChild(av);
-  }
+  if (!isUser) wrapper.appendChild(makeBotAvatar());
 
   const bubble = document.createElement('div');
-  bubble.className = isUser
-    ? 'bg-brand text-white text-sm rounded-2xl rounded-tr-sm px-4 py-2.5 max-w-[80%]'
-    : 'bg-surface-raised text-gray-200 text-sm rounded-2xl rounded-tl-sm px-4 py-2.5 max-w-[80%]';
+  if (isUser) {
+    bubble.className = 'bg-brand text-white text-sm rounded-2xl rounded-tr-sm px-4 py-2.5 max-w-[70%] lg:max-w-[55%]';
+    const p = document.createElement('p');
+    p.style.wordBreak = 'break-word';
+    p.textContent = text;
+    bubble.appendChild(p);
+  } else {
+    bubble.className = 'bg-surface-raised rounded-2xl rounded-tl-sm px-4 py-3 max-w-[70%] lg:max-w-[60%]';
+    const content = document.createElement('div');
+    content.className = 'bot-content';
+    content.innerHTML = (typeof marked !== 'undefined') ? marked.parse(text) : text.replace(/</g, '&lt;');
+    bubble.appendChild(content);
+  }
 
-  const p = document.createElement('p');
-  p.className = 'msg-text';
-  p.textContent = text;
-  bubble.appendChild(p);
   wrapper.appendChild(bubble);
   chatMessages.appendChild(wrapper);
   chatMessages.scrollTop = chatMessages.scrollHeight;
+}
+
+// ── Rich renderers ──────────────────────────────────────────
+
+/** Render a plain-text / Markdown bot reply. */
+function renderText(message) {
+  if (!message) return;
+  const bubble = document.createElement('div');
+  bubble.className = 'bg-surface-raised rounded-2xl rounded-tl-sm px-4 py-3 max-w-[70%] lg:max-w-[60%]';
+  const content = document.createElement('div');
+  content.className = 'bot-content';
+  content.innerHTML = (typeof marked !== 'undefined') ? marked.parse(message) : message.replace(/</g, '&lt;');
+  bubble.appendChild(content);
+  appendBotBubble(bubble);
+}
+
+/** Render a booking_summary dict as a structured confirmation card. */
+function renderBookingSummary(response) {
+  const d = response.data || {};
+  const card = document.createElement('div');
+  card.className = 'rounded-2xl rounded-tl-sm overflow-hidden border border-surface-border max-w-[75%] lg:max-w-[65%] animate-fade-in';
+
+  // Header
+  card.innerHTML = `
+    <div class="bg-brand/20 border-b border-surface-border px-4 py-3 flex items-center gap-2">
+      <span class="text-brand text-lg">📋</span>
+      <span class="text-white font-semibold text-sm">Booking Summary</span>
+    </div>
+    <div class="bg-surface-raised px-4 py-3 space-y-2 text-sm">
+      <div class="grid grid-cols-2 gap-x-4 gap-y-1.5">
+        <span class="text-gray-500 text-xs uppercase tracking-wider font-medium">Package</span>
+        <span class="text-gray-100 font-semibold">${escHtml(d.package_name)}</span>
+
+        <span class="text-gray-500 text-xs uppercase tracking-wider font-medium">Name</span>
+        <span class="text-gray-200">${escHtml(d.customer_name)}</span>
+
+        <span class="text-gray-500 text-xs uppercase tracking-wider font-medium">Email</span>
+        <span class="text-gray-200">${escHtml(d.email)}</span>
+
+        <span class="text-gray-500 text-xs uppercase tracking-wider font-medium">Phone</span>
+        <span class="text-gray-200">${escHtml(d.phone)}</span>
+
+        <span class="text-gray-500 text-xs uppercase tracking-wider font-medium">Travel Date</span>
+        <span class="text-gray-200">${escHtml(d.travel_date)}</span>
+
+        <span class="text-gray-500 text-xs uppercase tracking-wider font-medium">Travellers</span>
+        <span class="text-gray-200">${escHtml(String(d.pax_count))}</span>
+
+        <span class="text-gray-500 text-xs uppercase tracking-wider font-medium">Travel Type</span>
+        <span class="text-purple-300 font-medium">${escHtml(d.travel_type)}</span>
+
+        <span class="text-gray-500 text-xs uppercase tracking-wider font-medium">Remarks</span>
+        <span class="text-gray-400 italic">${escHtml(d.remarks)}</span>
+      </div>
+    </div>
+    <div class="bg-surface border-t border-surface-border px-4 py-3">
+      <p class="text-gray-400 text-xs mb-2">Shall I confirm this booking?</p>
+      <div class="flex gap-2">
+        <button onclick="sendMessage()" id="_confirm-yes"
+                class="flex-1 bg-green-500/20 hover:bg-green-500/30 border border-green-500/40 text-green-400
+                       text-xs font-semibold py-2 rounded-xl transition-all active:scale-95"
+                onclick="document.getElementById('chat-input').value='yes'; sendMessage();">
+          ✅ Confirm
+        </button>
+        <button
+                class="flex-1 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400
+                       text-xs font-semibold py-2 rounded-xl transition-all active:scale-95"
+                onclick="document.getElementById('chat-input').value='no'; sendMessage();">
+          ❌ Cancel
+        </button>
+      </div>
+    </div>
+  `;
+  appendBotBubble(card);
+}
+
+/** Safely escape HTML to prevent injection from data fields. */
+function escHtml(str) {
+  return String(str ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+/** Main dispatcher: inspect response.type and call the right renderer. */
+function renderBotResponse(response) {
+  if (!response) return;
+  // Handle legacy plain strings (safety net)
+  if (typeof response === 'string') { renderText(response); return; }
+
+  switch (response.type) {
+    case 'booking_summary':
+      renderBookingSummary(response);
+      break;
+    case 'text':
+    default:
+      renderText(response.message);
+      break;
+  }
 }
 
 // ── Chat: typing indicator ─────────────────────────────────
@@ -183,15 +298,16 @@ async function sendMessage() {
   const token = loadToken();
 
   try {
-    const botReply = await eel.get_bot_response_js(text, token)();
+    const response = await eel.get_bot_response_js(text, token)();
     hideTyping();
-    appendMessage(botReply || '…', 'bot');
+    renderBotResponse(response);
   } catch (err) {
     hideTyping();
-    appendMessage('⚠️ Something went wrong. Please try again.', 'bot');
+    renderText('⚠️ Something went wrong. Please try again.');
     console.error('[Nexus] sendMessage error:', err);
   }
 }
+
 
 // ── Login ──────────────────────────────────────────────────
 async function handleLogin() {
@@ -273,7 +389,7 @@ function handleLogout() {
   clearSession();
   refreshAuthUI();
   showView('chat');
-  appendMessage('You have been signed out. See you again soon! 👋', 'bot');
+  renderText('You have been signed out. See you again soon! 👋');
 }
 
 // ── Initialise on page load ────────────────────────────────

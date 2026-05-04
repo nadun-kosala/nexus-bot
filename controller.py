@@ -136,20 +136,31 @@ _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _DATE_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
 
 
-def _booking_summary(data: dict) -> str:
-    return (
-        f"\n━━━ Booking Summary ━━━\n"
-        f"  Package     : {data['package_name']}\n"
-        f"  Name        : {data['customer_name']}\n"
-        f"  Email       : {data['email']}\n"
-        f"  Phone       : {data.get('phone_number') or 'N/A'}\n"
-        f"  Travel Date : {data['travel_date']}\n"
-        f"  Pax Count   : {data['pax_count']}\n"
-        f"  Travel Type : {data['travel_type']}\n"
-        f"  Remarks     : {data.get('remarks') or 'None'}\n"
-        f"━━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"Shall I confirm this booking? (yes / no)"
-    )
+# ---------------------------------------------------------------------------
+# Response helpers
+# ---------------------------------------------------------------------------
+
+def _wrap_text(msg: str) -> dict:
+    """Wrap a plain string into the standard {type, message} envelope."""
+    return {"type": "text", "message": msg}
+
+
+def _booking_summary(data: dict) -> dict:
+    """Return a booking summary as a structured dict for rich UI rendering."""
+    return {
+        "type": "booking_summary",
+        "message": "Please review your booking details:",
+        "data": {
+            "package_name": data["package_name"],
+            "customer_name": data["customer_name"],
+            "email": data["email"],
+            "phone": data.get("phone_number") or "N/A",
+            "travel_date": data["travel_date"],
+            "pax_count": data["pax_count"],
+            "travel_type": data["travel_type"],
+            "remarks": data.get("remarks") or "None",
+        },
+    }
 
 
 def handle_booking_step(state: dict, user_input: str) -> tuple[str, dict]:
@@ -165,26 +176,28 @@ def handle_booking_step(state: dict, user_input: str) -> tuple[str, dict]:
         if yes:
             if save_booking(state["data"]):
                 return (
-                    "✅ Your booking has been submitted and is awaiting admin approval.\n"
-                    "We'll contact you at the email address you provided. Thank you for choosing Nexus! 🌴",
+                    _wrap_text(
+                        "✅ Your booking has been submitted and is awaiting admin approval.\n"
+                        "We'll contact you at the email address you provided. Thank you for choosing Nexus! 🌴"
+                    ),
                     {"active": False},
                 )
-            return ("❌ There was a problem saving your booking. Please try again or contact us directly.", {"active": False})
+            return (_wrap_text("❌ There was a problem saving your booking. Please try again or contact us directly."), {"active": False})
         if no:
-            return ("Booking not confirmed. Would you like to start over?", {"active": False})
-        return "Please reply 'yes' to confirm or 'no' to cancel.", state
+            return (_wrap_text("Booking not confirmed. Would you like to start over?"), {"active": False})
+        return _wrap_text("Please reply 'yes' to confirm or 'no' to cancel."), state
 
     step = state["current_step"]
     data = state["data"]
 
     if step == "customer_name":
         if len(il) < 2:
-            return "Please enter your full name (at least 2 characters).", state
+            return _wrap_text("Please enter your full name (at least 2 characters)."), state
         data["customer_name"] = il
 
     elif step == "email":
         if not _EMAIL_RE.match(il):
-            return "That doesn't look like a valid email address. Please try again.", state
+            return _wrap_text("That doesn't look like a valid email address. Please try again."), state
         data["email"] = il
 
     elif step == "phone_number":
@@ -197,15 +210,15 @@ def handle_booking_step(state: dict, user_input: str) -> tuple[str, dict]:
 
     elif step == "pax_count":
         if not il.isdigit() or int(il) < 1:
-            return "Please enter a valid number of travellers (e.g. 2).", state
+            return _wrap_text("Please enter a valid number of travellers (e.g. 2)."), state
         pax = int(il)
         tt = data.get("travel_type")
         if tt:
             mn, mx = get_pax_limits(data["package_name"], tt)
             if pax < mn:
-                return (f"This option requires at least {mn} person(s). Please enter a higher number.", state)
+                return (_wrap_text(f"This option requires at least {mn} person(s). Please enter a higher number."), state)
             if mx and pax > mx:
-                return (f"This option allows a maximum of {mx} person(s). Please enter a lower number.", state)
+                return (_wrap_text(f"This option allows a maximum of {mx} person(s). Please enter a lower number."), state)
         data["pax_count"] = pax
 
     elif step == "travel_type":
@@ -213,15 +226,17 @@ def handle_booking_step(state: dict, user_input: str) -> tuple[str, dict]:
         matched_tt = next((t for t in valid if t.lower() == il.lower()), None)
         if not matched_tt:
             types_str = ", ".join(valid) if valid else "N/A"
-            return (f"Please choose one of the available travel types: {types_str}", state)
+            return (_wrap_text(f"Please choose one of the available travel types: {types_str}"), state)
         data["travel_type"] = matched_tt
         if "pax_count" in data:
             mn, mx = get_pax_limits(data["package_name"], matched_tt)
             if data["pax_count"] < mn or (mx and data["pax_count"] > mx):
                 mx_str = "unlimited" if not mx else str(mx)
                 return (
-                    f"The '{matched_tt}' option requires {mn}–{mx_str} persons, but you entered {data['pax_count']}.\n"
-                    "Please restart the booking with the correct group size.",
+                    _wrap_text(
+                        f"The '{matched_tt}' option requires {mn}–{mx_str} persons, but you entered {data['pax_count']}.\n"
+                        "Please restart the booking with the correct group size."
+                    ),
                     {"active": False},
                 )
 
@@ -243,7 +258,7 @@ def handle_booking_step(state: dict, user_input: str) -> tuple[str, dict]:
 
         state["current_step"] = next_step
         state["data"] = data
-        return prompt, state
+        return _wrap_text(prompt), state
 
     state["data"] = data
     state["awaiting_confirm"] = True
@@ -270,13 +285,13 @@ def start_booking_flow(user_input: str, user_payload: dict) -> tuple[str, dict]:
         names = all_package_names()
         pkg_list = "\n".join(f"  • {n}" for n in names) if names else "  (none available)"
         return (
-            f"I'd love to help you book, {first_name}! Which package are you interested in?\n{pkg_list}",
+            _wrap_text(f"I'd love to help you book, {first_name}! Which package are you interested in?\n{pkg_list}"),
             {"active": True, "awaiting_package": True, "data": base_data},
         )
 
     travel_types = get_travel_types(matched)
     tt_info = ", ".join(travel_types) if travel_types else "standard"
-    
+
     base_data["package_name"] = matched
 
     state = {
@@ -288,10 +303,12 @@ def start_booking_flow(user_input: str, user_payload: dict) -> tuple[str, dict]:
         "data": base_data,
     }
     return (
-        f"Great choice! Let's book the **{matched}** package, {first_name}. 🎉\n"
-        f"Available travel types: {tt_info}\n\n"
-        "I'll need a few details from you. Type 'cancel' at any time to stop.\n\n"
-        f"{_BOOKING_PROMPTS['phone_number']}",
+        _wrap_text(
+            f"Great choice! Let's book the **{matched}** package, {first_name}. 🎉\n"
+            f"Available travel types: {tt_info}\n\n"
+            "I'll need a few details from you. Type 'cancel' at any time to stop.\n\n"
+            f"{_BOOKING_PROMPTS['phone_number']}"
+        ),
         state,
     )
 
@@ -306,28 +323,31 @@ def run_model(sentence: str) -> tuple[str, float]:
     return tags[pred.item()], conf.item()
 
 
-def dispatch_tag(tag: str, sentence: str, booking_state: dict, user_payload: dict | None) -> tuple[str | None, dict]:
+def dispatch_tag(tag: str, sentence: str, booking_state: dict, user_payload: dict | None) -> tuple[dict | None, dict]:
     if tag == PACKAGES_TAG:
         reply, _ = handle_inquire_packages(sentence)
-        return reply, booking_state
+        # reply is a plain string from the handler — pass through as text
+        return _wrap_text(reply) if isinstance(reply, str) else reply, booking_state
 
     if tag == ITINERARY_TAG:
-        return handle_inquire_itinerary(sentence), booking_state
+        return _wrap_text(handle_inquire_itinerary(sentence)), booking_state
 
     if tag == LIMITS_TAG:
-        return handle_inquire_limitations(sentence), booking_state
+        return _wrap_text(handle_inquire_limitations(sentence)), booking_state
 
     if tag == COMPANY_TAG:
-        return fetch_company_info(sentence), booking_state
+        # fetch_company_info returns a str; wrap it so JS can render it as text
+        raw = fetch_company_info(sentence)
+        return _wrap_text(raw), booking_state
 
     if tag == BOOKING_TAG:
         if not user_payload:
-            return "I would love to help you book that! But first, please click 'Sign In' in the top left corner to secure your booking.", booking_state
-        
+            return _wrap_text("I would love to help you book that! But first, please click 'Sign In' in the top left corner to secure your booking."), booking_state
+
         reply, new_state = start_booking_flow(sentence, user_payload)
         return reply, new_state
 
-    return get_standard_response(tag, intents_data), booking_state
+    return _wrap_text(get_standard_response(tag, intents_data)), booking_state
 
 
 # ---------------------------------------------------------------------------
@@ -340,15 +360,15 @@ clarify_sentence = ""
 booking_state: dict = {}
 
 
-def get_bot_response(raw: str, token: str | None = None) -> str:
+def get_bot_response(raw: str, token: str | None = None) -> dict:
     global learning_state, is_clarifying, clarify_tag, clarify_sentence, booking_state
 
     raw = raw.strip()
     if not raw:
-        return ""
+        return _wrap_text("")
 
     if raw.lower() in {"quit", "exit"}:
-        return "Goodbye! Hope to see you again soon. 🌴"
+        return _wrap_text("Goodbye! Hope to see you again soon. 🌴")
 
     user_payload = None
     if token:
@@ -360,7 +380,7 @@ def get_bot_response(raw: str, token: str | None = None) -> str:
             if matched:
                 travel_types = get_travel_types(matched)
                 tt_info = ", ".join(travel_types) if travel_types else "standard"
-                
+
                 user_data = booking_state.get("data", {})
                 user_data["package_name"] = matched
 
@@ -372,7 +392,7 @@ def get_bot_response(raw: str, token: str | None = None) -> str:
                     "awaiting_confirm": False,
                     "data": user_data,
                 }
-                return (
+                return _wrap_text(
                     f"Perfect — the **{matched}** package! 🎉\n"
                     f"Available travel types: {tt_info}\n\n"
                     "Type 'cancel' at any time to stop.\n\n"
@@ -380,14 +400,14 @@ def get_bot_response(raw: str, token: str | None = None) -> str:
                 )
             elif raw.lower() in CANCEL_WORDS:
                 booking_state = {}
-                return "Booking cancelled. Feel free to ask me anything else!"
+                return _wrap_text("Booking cancelled. Feel free to ask me anything else!")
             else:
                 names = all_package_names()
                 pkg_list = "\n".join(f"  • {n}" for n in names)
-                return f"I didn't recognise that package. Please choose from:\n{pkg_list}"
+                return _wrap_text(f"I didn't recognise that package. Please choose from:\n{pkg_list}")
         else:
             reply, booking_state = handle_booking_step(booking_state, raw)
-            return reply
+            return reply if isinstance(reply, dict) else _wrap_text(reply)
 
     if is_clarifying:
         yes = any(w in raw.lower() for w in ["yes", "yeah", "yep", "correct", "right", "sure", "ok"])
@@ -396,17 +416,17 @@ def get_bot_response(raw: str, token: str | None = None) -> str:
         if yes:
             is_clarifying = False
             reply, booking_state = dispatch_tag(clarify_tag, clarify_sentence, booking_state, user_payload)
-            return reply if reply else "I understand your question but I'm not sure how to respond."
+            return reply if reply else _wrap_text("I understand your question but I'm not sure how to respond.")
 
         elif no:
             is_clarifying = False
             clarify_tag = ""
             clarify_sentence = ""
-            return "Sorry about that! Could you rephrase your question?"
+            return _wrap_text("Sorry about that! Could you rephrase your question?")
 
         else:
             friendly = clarify_tag.replace("_", " ")
-            return f"I'm not sure — did you mean something about '{friendly}'? (yes / no)"
+            return _wrap_text(f"I'm not sure — did you mean something about '{friendly}'? (yes / no)")
 
     if learning_state.is_learning:
         reply, learning_state = capture_learning_answer(
@@ -415,28 +435,28 @@ def get_bot_response(raw: str, token: str | None = None) -> str:
             CANCEL_WORDS,
             save_learned_fact,
         )
-        return reply
+        return _wrap_text(reply)
 
     learned = lookup_learned_fact(raw, fuzzy_score, FUZZY_FACT_THRESHOLD)
     if learned:
-        return learned
+        return _wrap_text(learned)
 
     tag, prob = run_model(raw)
 
     if prob >= CONFIDENCE_HIGH:
         reply, booking_state = dispatch_tag(tag, raw, booking_state, user_payload)
-        return reply if reply else "I understand your question but I'm not sure how to respond. Could you rephrase?"
+        return reply if reply else _wrap_text("I understand your question but I'm not sure how to respond. Could you rephrase?")
 
     elif prob >= CONFIDENCE_MEDIUM:
         friendly = tag.replace("_", " ")
         is_clarifying = True
         clarify_tag = tag
         clarify_sentence = raw
-        return f"I think you're asking about '{friendly}' — is that correct? (yes / no)"
+        return _wrap_text(f"I think you're asking about '{friendly}' — is that correct? (yes / no)")
 
     else:
         reply, learning_state = handle_low_confidence(raw, tag, ADMIN_DATA_TAGS)
-        return reply
+        return _wrap_text(reply)
 
 
 # ---------------------------------------------------------------------------
@@ -444,8 +464,8 @@ def get_bot_response(raw: str, token: str | None = None) -> str:
 # ---------------------------------------------------------------------------
 
 @eel.expose
-def get_bot_response_js(raw: str, token: str | None = None) -> str:
-    """Eel wrapper around get_bot_response — called from JavaScript."""
+def get_bot_response_js(raw: str, token: str | None = None) -> dict:
+    """Eel wrapper around get_bot_response — returns a typed dict to JavaScript."""
     return get_bot_response(raw, token)
 
 

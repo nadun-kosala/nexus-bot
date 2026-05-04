@@ -13,6 +13,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
   <!-- Eel JS Bridge -->
   <script type="text/javascript" src="/eel.js"></script>
+  <!-- Marked.js — Markdown → HTML -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 
   <script>
     tailwind.config = {
@@ -39,6 +41,8 @@
   </script>
 
   <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
     body { font-family: 'Inter', sans-serif; background: #0F0F1A; }
 
     /* Scrollbar styling */
@@ -54,9 +58,6 @@
     /* Input focus ring */
     .nexus-input:focus { outline: none; border-color: #6C63FF; box-shadow: 0 0 0 3px rgba(108,99,255,0.25); }
 
-    /* Message bubble pre-wrap */
-    .msg-text { white-space: pre-wrap; word-break: break-word; }
-
     /* Gradient text */
     .gradient-text {
       background: linear-gradient(135deg, #6C63FF, #A78BFA);
@@ -68,17 +69,63 @@
     /* View transition */
     .view { display: none; }
     .view.active { display: flex; }
+
+    /* ── Bot bubble: rich Markdown styles ── */
+    .bot-content { word-break: break-word; font-size: 0.875rem; line-height: 1.6; color: #e2e8f0; }
+    .bot-content p  { margin: 0 0 0.5rem 0; }
+    .bot-content p:last-child { margin-bottom: 0; }
+    .bot-content strong { color: #c4b5fd; font-weight: 600; }
+    .bot-content em { color: #a5b4fc; font-style: italic; }
+    .bot-content ul { list-style: none; margin: 0.4rem 0 0.6rem 0; padding: 0; }
+    .bot-content ul li {
+      position: relative;
+      padding-left: 1.25rem;
+      margin-bottom: 0.3rem;
+      color: #cbd5e1;
+    }
+    .bot-content ul li::before {
+      content: '•';
+      position: absolute;
+      left: 0;
+      color: #6C63FF;
+      font-weight: 700;
+    }
+    .bot-content ol { padding-left: 1.4rem; margin: 0.4rem 0 0.6rem 0; }
+    .bot-content ol li { margin-bottom: 0.3rem; color: #cbd5e1; }
+    .bot-content h1, .bot-content h2, .bot-content h3 {
+      color: #f1f5f9;
+      font-weight: 600;
+      margin: 0.6rem 0 0.3rem 0;
+    }
+    .bot-content h1 { font-size: 1.05rem; }
+    .bot-content h2 { font-size: 0.95rem; }
+    .bot-content h3 { font-size: 0.875rem; }
+    .bot-content code {
+      background: rgba(108,99,255,0.15);
+      border: 1px solid rgba(108,99,255,0.3);
+      border-radius: 4px;
+      padding: 0.1rem 0.4rem;
+      font-size: 0.8rem;
+      color: #a78bfa;
+      font-family: monospace;
+    }
+    .bot-content hr {
+      border: none;
+      border-top: 1px solid #3A3A52;
+      margin: 0.6rem 0;
+    }
+    /* Separator line (━━━) rendered as bold block */
+    .bot-content p:has(> strong:only-child) { margin: 0.3rem 0; }
   </style>
 </head>
 
-<body class="min-h-screen flex items-center justify-center p-4">
+<body class="h-screen w-full overflow-hidden flex flex-col">
 
   <!-- ================================================================
        APP SHELL  (500 × 750 matches eel.start size)
   ================================================================ -->
   <div id="app-shell"
-       class="w-full max-w-[500px] h-[750px] rounded-3xl overflow-hidden flex flex-col
-              bg-surface shadow-2xl border border-surface-border relative">
+       class="w-full h-full flex flex-col bg-surface overflow-hidden">
 
     <!-- ── HEADER ─────────────────────────────────────────────────── -->
     <header class="flex items-center justify-between px-5 py-4
@@ -145,7 +192,7 @@
                 <path d="M15 7v2a4 4 0 01-4 4H9.828l-1.766 1.767c.28.149.599.233.938.233h2l3 3v-3h2a2 2 0 002-2V9a2 2 0 00-2-2h-1z"/>
               </svg>
             </div>
-            <div class="bg-surface-raised rounded-2xl rounded-tl-sm px-4 py-2.5 max-w-[80%]">
+            <div class="bg-surface-raised rounded-2xl rounded-tl-sm px-4 py-2.5 max-w-[70%] lg:max-w-[60%]">
               <p class="text-gray-200 text-sm msg-text">
                 👋 Ayubowan! I'm <span class="gradient-text font-semibold">Nexus</span>, your Sri Lanka travel assistant.<br/>
                 Ask me about tour packages, itineraries, or bookings!
@@ -180,160 +227,169 @@
       <!-- ============================================================
            2. LOGIN VIEW
       ============================================================ -->
-      <div id="view-login" class="view flex-col h-full overflow-y-auto px-6 py-8">
+      <div id="view-login" class="view items-center justify-center h-full overflow-y-auto p-6">
+        <!-- Centred login card -->
+        <div class="w-full max-w-md bg-surface-raised border border-surface-border rounded-2xl shadow-2xl p-8">
 
-        <div class="flex flex-col gap-1 mb-8">
-          <h2 class="text-white text-2xl font-bold">Welcome back 👋</h2>
-          <p class="text-gray-400 text-sm">Sign in to your Werdora Travel account</p>
-        </div>
-
-        <div id="login-alert" class="hidden mb-4 text-sm px-4 py-3 rounded-xl border"></div>
-
-        <div class="space-y-4">
-          <div>
-            <label class="block text-xs font-medium text-gray-400 mb-1.5">Email address</label>
-            <input id="login-email" type="email" placeholder="you@example.com" autocomplete="email"
-                   class="nexus-input w-full bg-surface-raised border border-surface-border text-gray-100
-                          text-sm rounded-xl px-4 py-3 placeholder-gray-600 transition-all" />
+          <div class="flex flex-col gap-1 mb-8">
+            <h2 class="text-white text-2xl font-bold">Welcome back 👋</h2>
+            <p class="text-gray-400 text-sm">Sign in to your Werdora Travel account</p>
           </div>
-          <div>
-            <label class="block text-xs font-medium text-gray-400 mb-1.5">Password</label>
-            <input id="login-password" type="password" placeholder="••••••••" autocomplete="current-password"
-                   class="nexus-input w-full bg-surface-raised border border-surface-border text-gray-100
-                          text-sm rounded-xl px-4 py-3 placeholder-gray-600 transition-all"
-                   onkeydown="if(event.key==='Enter') handleLogin()" />
+
+          <div id="login-alert" class="hidden mb-4 text-sm px-4 py-3 rounded-xl border"></div>
+
+          <div class="space-y-4">
+            <div>
+              <label class="block text-xs font-medium text-gray-400 mb-1.5">Email address</label>
+              <input id="login-email" type="email" placeholder="you@example.com" autocomplete="email"
+                     class="nexus-input w-full bg-surface border border-surface-border text-gray-100
+                            text-sm rounded-xl px-4 py-3 placeholder-gray-600 transition-all" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-gray-400 mb-1.5">Password</label>
+              <input id="login-password" type="password" placeholder="••••••••" autocomplete="current-password"
+                     class="nexus-input w-full bg-surface border border-surface-border text-gray-100
+                            text-sm rounded-xl px-4 py-3 placeholder-gray-600 transition-all"
+                     onkeydown="if(event.key==='Enter') handleLogin()" />
+            </div>
           </div>
-        </div>
 
-        <button id="btn-login" onclick="handleLogin()"
-                class="mt-6 w-full bg-brand hover:bg-brand-dark text-white font-semibold text-sm
-                       py-3 rounded-xl transition-all duration-200 active:scale-[0.98] shadow-lg">
-          Sign In
-        </button>
-
-        <p class="mt-6 text-center text-sm text-gray-500">
-          Don't have an account?
-          <button onclick="showView('register')"
-                  class="text-brand hover:text-brand-light font-medium transition-colors">
-            Create one
+          <button id="btn-login" onclick="handleLogin()"
+                  class="mt-6 w-full bg-brand hover:bg-brand-dark text-white font-semibold text-sm
+                         py-3 rounded-xl transition-all duration-200 active:scale-[0.98] shadow-lg">
+            Sign In
           </button>
-        </p>
 
-        <button onclick="showView('chat')"
-                class="mt-4 w-full text-center text-xs text-gray-600 hover:text-gray-400 transition-colors">
-          ← Back to chat
-        </button>
+          <p class="mt-6 text-center text-sm text-gray-500">
+            Don't have an account?
+            <button onclick="showView('register')"
+                    class="text-brand hover:text-brand-light font-medium transition-colors">
+              Create one
+            </button>
+          </p>
+
+          <button onclick="showView('chat')"
+                  class="mt-4 w-full text-center text-xs text-gray-600 hover:text-gray-400 transition-colors">
+            ← Back to chat
+          </button>
+        </div><!-- /login card -->
       </div><!-- /login -->
 
 
       <!-- ============================================================
            3. REGISTER VIEW
       ============================================================ -->
-      <div id="view-register" class="view flex-col h-full overflow-y-auto px-6 py-8">
+      <div id="view-register" class="view items-center justify-center h-full overflow-y-auto p-6">
+        <!-- Centred register card -->
+        <div class="w-full max-w-md bg-surface-raised border border-surface-border rounded-2xl shadow-2xl p-8">
 
-        <div class="flex flex-col gap-1 mb-8">
-          <h2 class="text-white text-2xl font-bold">Create account ✈️</h2>
-          <p class="text-gray-400 text-sm">Join Werdora Travel to save bookings</p>
-        </div>
+          <div class="flex flex-col gap-1 mb-8">
+            <h2 class="text-white text-2xl font-bold">Create account ✈️</h2>
+            <p class="text-gray-400 text-sm">Join Werdora Travel to save bookings</p>
+          </div>
 
-        <div id="register-alert" class="hidden mb-4 text-sm px-4 py-3 rounded-xl border"></div>
+          <div id="register-alert" class="hidden mb-4 text-sm px-4 py-3 rounded-xl border"></div>
 
-        <div class="space-y-4">
-          <div class="grid grid-cols-2 gap-3">
+          <div class="space-y-4">
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-medium text-gray-400 mb-1.5">First name</label>
+                <input id="reg-firstname" type="text" placeholder="John" autocomplete="given-name"
+                       class="nexus-input w-full bg-surface border border-surface-border text-gray-100
+                              text-sm rounded-xl px-4 py-3 placeholder-gray-600 transition-all" />
+              </div>
+              <div>
+                <label class="block text-xs font-medium text-gray-400 mb-1.5">Last name</label>
+                <input id="reg-lastname" type="text" placeholder="Doe" autocomplete="family-name"
+                       class="nexus-input w-full bg-surface border border-surface-border text-gray-100
+                              text-sm rounded-xl px-4 py-3 placeholder-gray-600 transition-all" />
+              </div>
+            </div>
             <div>
-              <label class="block text-xs font-medium text-gray-400 mb-1.5">First name</label>
-              <input id="reg-firstname" type="text" placeholder="John" autocomplete="given-name"
-                     class="nexus-input w-full bg-surface-raised border border-surface-border text-gray-100
+              <label class="block text-xs font-medium text-gray-400 mb-1.5">Email address</label>
+              <input id="reg-email" type="email" placeholder="you@example.com" autocomplete="email"
+                     class="nexus-input w-full bg-surface border border-surface-border text-gray-100
                             text-sm rounded-xl px-4 py-3 placeholder-gray-600 transition-all" />
             </div>
             <div>
-              <label class="block text-xs font-medium text-gray-400 mb-1.5">Last name</label>
-              <input id="reg-lastname" type="text" placeholder="Doe" autocomplete="family-name"
-                     class="nexus-input w-full bg-surface-raised border border-surface-border text-gray-100
-                            text-sm rounded-xl px-4 py-3 placeholder-gray-600 transition-all" />
+              <label class="block text-xs font-medium text-gray-400 mb-1.5">Password</label>
+              <input id="reg-password" type="password" placeholder="Min. 6 characters" autocomplete="new-password"
+                     class="nexus-input w-full bg-surface border border-surface-border text-gray-100
+                            text-sm rounded-xl px-4 py-3 placeholder-gray-600 transition-all"
+                     onkeydown="if(event.key==='Enter') handleRegister()" />
             </div>
           </div>
-          <div>
-            <label class="block text-xs font-medium text-gray-400 mb-1.5">Email address</label>
-            <input id="reg-email" type="email" placeholder="you@example.com" autocomplete="email"
-                   class="nexus-input w-full bg-surface-raised border border-surface-border text-gray-100
-                          text-sm rounded-xl px-4 py-3 placeholder-gray-600 transition-all" />
-          </div>
-          <div>
-            <label class="block text-xs font-medium text-gray-400 mb-1.5">Password</label>
-            <input id="reg-password" type="password" placeholder="Min. 6 characters" autocomplete="new-password"
-                   class="nexus-input w-full bg-surface-raised border border-surface-border text-gray-100
-                          text-sm rounded-xl px-4 py-3 placeholder-gray-600 transition-all"
-                   onkeydown="if(event.key==='Enter') handleRegister()" />
-          </div>
-        </div>
 
-        <button id="btn-register" onclick="handleRegister()"
-                class="mt-6 w-full bg-brand hover:bg-brand-dark text-white font-semibold text-sm
-                       py-3 rounded-xl transition-all duration-200 active:scale-[0.98] shadow-lg">
-          Create Account
-        </button>
-
-        <p class="mt-6 text-center text-sm text-gray-500">
-          Already have an account?
-          <button onclick="showView('login')"
-                  class="text-brand hover:text-brand-light font-medium transition-colors">
-            Sign in
+          <button id="btn-register" onclick="handleRegister()"
+                  class="mt-6 w-full bg-brand hover:bg-brand-dark text-white font-semibold text-sm
+                         py-3 rounded-xl transition-all duration-200 active:scale-[0.98] shadow-lg">
+            Create Account
           </button>
-        </p>
 
-        <button onclick="showView('chat')"
-                class="mt-4 w-full text-center text-xs text-gray-600 hover:text-gray-400 transition-colors">
-          ← Back to chat
-        </button>
+          <p class="mt-6 text-center text-sm text-gray-500">
+            Already have an account?
+            <button onclick="showView('login')"
+                    class="text-brand hover:text-brand-light font-medium transition-colors">
+              Sign in
+            </button>
+          </p>
+
+          <button onclick="showView('chat')"
+                  class="mt-4 w-full text-center text-xs text-gray-600 hover:text-gray-400 transition-colors">
+            ← Back to chat
+          </button>
+        </div><!-- /register card -->
       </div><!-- /register -->
 
 
       <!-- ============================================================
            4. PROFILE VIEW
       ============================================================ -->
-      <div id="view-profile" class="view flex-col h-full overflow-y-auto px-6 py-8">
+      <div id="view-profile" class="view items-center justify-center h-full overflow-y-auto p-6">
+        <!-- Centred profile card -->
+        <div class="w-full max-w-md bg-surface-raised border border-surface-border rounded-2xl shadow-2xl p-8">
 
-        <div class="flex flex-col items-center gap-4 mb-8">
-          <div class="w-20 h-20 rounded-full bg-gradient-to-br from-brand to-purple-400
-                      flex items-center justify-center text-white text-2xl font-bold
-                      ring-4 ring-brand/30 shadow-xl">
-            <span id="profile-initials">?</span>
+          <div class="flex flex-col items-center gap-4 mb-8">
+            <div class="w-20 h-20 rounded-full bg-gradient-to-br from-brand to-purple-400
+                        flex items-center justify-center text-white text-2xl font-bold
+                        ring-4 ring-brand/30 shadow-xl">
+              <span id="profile-initials">?</span>
+            </div>
+            <div class="text-center">
+              <h2 id="profile-name" class="text-white text-xl font-bold">—</h2>
+              <p id="profile-email" class="text-gray-400 text-sm mt-0.5">—</p>
+            </div>
           </div>
-          <div class="text-center">
-            <h2 id="profile-name" class="text-white text-xl font-bold">—</h2>
-            <p id="profile-email" class="text-gray-400 text-sm mt-0.5">—</p>
-          </div>
-        </div>
 
-        <!-- Info card -->
-        <div class="bg-surface-raised rounded-2xl border border-surface-border divide-y divide-surface-border mb-6">
-          <div class="px-5 py-4 flex items-center justify-between">
-            <span class="text-xs text-gray-500 font-medium uppercase tracking-wider">Full Name</span>
-            <span id="profile-name-detail" class="text-sm text-gray-200 font-medium">—</span>
+          <!-- Info rows -->
+          <div class="bg-surface rounded-2xl border border-surface-border divide-y divide-surface-border mb-6">
+            <div class="px-5 py-4 flex items-center justify-between">
+              <span class="text-xs text-gray-500 font-medium uppercase tracking-wider">Full Name</span>
+              <span id="profile-name-detail" class="text-sm text-gray-200 font-medium">—</span>
+            </div>
+            <div class="px-5 py-4 flex items-center justify-between">
+              <span class="text-xs text-gray-500 font-medium uppercase tracking-wider">Email</span>
+              <span id="profile-email-detail" class="text-sm text-gray-200 font-medium">—</span>
+            </div>
+            <div class="px-5 py-4 flex items-center justify-between">
+              <span class="text-xs text-gray-500 font-medium uppercase tracking-wider">Status</span>
+              <span class="text-xs bg-green-500/20 text-green-400 font-medium px-2.5 py-1 rounded-full border border-green-500/30">
+                Active
+              </span>
+            </div>
           </div>
-          <div class="px-5 py-4 flex items-center justify-between">
-            <span class="text-xs text-gray-500 font-medium uppercase tracking-wider">Email</span>
-            <span id="profile-email-detail" class="text-sm text-gray-200 font-medium">—</span>
-          </div>
-          <div class="px-5 py-4 flex items-center justify-between">
-            <span class="text-xs text-gray-500 font-medium uppercase tracking-wider">Status</span>
-            <span class="text-xs bg-green-500/20 text-green-400 font-medium px-2.5 py-1 rounded-full border border-green-500/30">
-              Active
-            </span>
-          </div>
-        </div>
 
-        <button onclick="handleLogout()"
-                class="w-full bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400
-                       font-semibold text-sm py-3 rounded-xl transition-all duration-200 active:scale-[0.98]">
-          Sign Out
-        </button>
+          <button onclick="handleLogout()"
+                  class="w-full bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400
+                         font-semibold text-sm py-3 rounded-xl transition-all duration-200 active:scale-[0.98]">
+            Sign Out
+          </button>
 
-        <button onclick="showView('chat')"
-                class="mt-3 w-full text-center text-xs text-gray-600 hover:text-gray-400 transition-colors">
-          ← Back to chat
-        </button>
+          <button onclick="showView('chat')"
+                  class="mt-3 w-full text-center text-xs text-gray-600 hover:text-gray-400 transition-colors">
+            ← Back to chat
+          </button>
+        </div><!-- /profile card -->
       </div><!-- /profile -->
 
     </div><!-- /views container -->
