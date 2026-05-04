@@ -68,6 +68,141 @@ function showView(name) {
     setTimeout(() => target.classList.remove('animate-slide-in'), 300);
   }
 }
+// ── Chat history state ──────────────────────────────────────
+let currentConversationId = null;
+
+/** Remove all chat bubbles and re-inject the static welcome message. */
+function clearChatUI() {
+  chatMessages.innerHTML = `
+    <div class="flex items-start gap-2 animate-fade-in">
+      <div class="w-7 h-7 rounded-full bg-brand/20 border border-brand/40
+                  flex items-center justify-center shrink-0 mt-0.5">
+        <svg class="w-3.5 h-3.5 text-brand" fill="currentColor" viewBox="0 0 20 20">
+          <path d="M2 5a2 2 0 012-2h7a2 2 0 012 2v4a2 2 0 01-2 2H9l-3 3v-3H4a2 2 0 01-2-2V5z"/>
+          <path d="M15 7v2a4 4 0 01-4 4H9.828l-1.766 1.767c.28.149.599.233.938.233h2l3 3v-3h2a2 2 0 002-2V9a2 2 0 00-2-2h-1z"/>
+        </svg>
+      </div>
+      <div class="bg-surface-raised rounded-2xl rounded-tl-sm px-4 py-2.5 max-w-[70%] lg:max-w-[60%]">
+        <p class="text-gray-200 text-sm">
+          👋 Ayubowan! I'm <span class="gradient-text font-semibold">Nexus</span>, your Sri Lanka travel assistant.<br/>
+          Ask me about tour packages, itineraries, or bookings!
+        </p>
+      </div>
+    </div>`;
+}
+
+// ── Sidebar toggle ────────────────────────────────────────────
+let sidebarOpen = false;
+function toggleSidebar() {
+  const sidebar = document.getElementById('sidebar');
+  sidebarOpen = !sidebarOpen;
+  sidebar.classList.toggle('sidebar-hidden', !sidebarOpen);
+}
+
+// ── History list rendering ────────────────────────────────────
+function renderHistoryList(conversations) {
+  const list  = document.getElementById('history-list');
+  const empty = document.getElementById('history-empty');
+  list.querySelectorAll('.hist-item').forEach(el => el.remove());
+
+  if (!conversations || conversations.length === 0) {
+    if (empty) { empty.textContent = 'No conversations yet.'; empty.classList.remove('hidden'); }
+    return;
+  }
+  if (empty) empty.classList.add('hidden');
+
+  conversations.forEach(conv => {
+    const btn = document.createElement('button');
+    btn.className = 'hist-item w-full text-left px-3 py-2 rounded-xl text-xs text-gray-400 ' +
+      'hover:bg-white/5 hover:text-gray-200 transition-all truncate';
+    btn.dataset.id = conv.id;
+    btn.textContent = conv.title || 'Untitled';
+    btn.title = conv.title || 'Untitled';
+    btn.onclick = () => openConversation(conv.id);
+    list.appendChild(btn);
+  });
+}
+
+function highlightHistoryItem(convId) {
+  document.querySelectorAll('.hist-item').forEach(el => {
+    const match = String(el.dataset.id) === String(convId);
+    el.classList.toggle('bg-white/10', match);
+    el.classList.toggle('text-white', match);
+  });
+}
+
+/** Load & display a past conversation. */
+async function openConversation(convId) {
+  const token = loadToken();
+  if (!token) return;
+  try {
+    const result = await eel.load_conversation_js(token, convId)();
+    if (!result.ok) return;
+    clearChatUI();
+    currentConversationId = result.conversation_id;
+    highlightHistoryItem(convId);
+    const btnExport = document.getElementById('btn-export');
+    if (btnExport) btnExport.classList.remove('hidden');
+    result.messages.forEach(m => {
+      if (m.sender === 'user') {
+        appendMessage(m.content, 'user');
+      } else {
+        if (m.response_type !== 'text') {
+          try { renderBotResponse(JSON.parse(m.content)); }
+          catch { renderText(m.content); }
+        } else {
+          renderText(m.content);
+        }
+      }
+    });
+  } catch (err) {
+    console.error('[Nexus] openConversation error:', err);
+  }
+}
+
+/** Start a fresh conversation. */
+async function startNewChat() {
+  currentConversationId = null;
+  clearChatUI();
+  highlightHistoryItem(null);
+  const btnExport = document.getElementById('btn-export');
+  if (btnExport) btnExport.classList.add('hidden');
+  const token = loadToken();
+  if (token) {
+    try { await eel.new_conversation_js(token)(); } catch(e) { console.warn(e); }
+  }
+  chatInput.focus();
+}
+
+/** Trigger a .txt download of the current conversation. */
+async function exportChat() {
+  const token = loadToken();
+  if (!token || !currentConversationId) return;
+  try {
+    const result = await eel.export_conversation_js(token, currentConversationId)();
+    if (!result.ok) return;
+    const blob = new Blob([result.text], { type: 'text/plain' });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href = url; a.download = 'nexus_chat_export.txt';
+    document.body.appendChild(a); a.click();
+    document.body.removeChild(a); URL.revokeObjectURL(url);
+  } catch (err) {
+    console.error('[Nexus] exportChat error:', err);
+  }
+}
+
+/** Fetch the user's conversation list and populate the sidebar. */
+async function loadHistoryList() {
+  const token = loadToken();
+  if (!token) return;
+  try {
+    const result = await eel.get_history_list_js(token)();
+    if (result.ok) renderHistoryList(result.data);
+  } catch (err) {
+    console.error('[Nexus] loadHistoryList error:', err);
+  }
+}
 
 // ── Auth header update ─────────────────────────────────────
 function refreshAuthUI() {
@@ -336,9 +471,21 @@ async function sendMessage() {
   const token = loadToken();
 
   try {
-    const response = await eel.get_bot_response_js(text, token)();
+    const result = await eel.get_bot_response_js(text, token, currentConversationId)();
     hideTyping();
-    renderBotResponse(response);
+
+    // Update conversation tracking
+    if (result.conversation_id && result.conversation_id !== currentConversationId) {
+      currentConversationId = result.conversation_id;
+      // Show export button now that we have a saved conversation
+      const btnExport = document.getElementById('btn-export');
+      if (btnExport) btnExport.classList.remove('hidden');
+      // Refresh sidebar to show the new conversation
+      loadHistoryList();
+      highlightHistoryItem(currentConversationId);
+    }
+
+    renderBotResponse(result.response);
   } catch (err) {
     hideTyping();
     renderText('⚠️ Something went wrong. Please try again.');
@@ -374,6 +521,8 @@ async function handleLogin() {
       document.getElementById('login-password').value = '';
       showView('chat');
       appendMessage(`Welcome back, ${userData.name.split(' ')[0]}! 🎉 How can I help you today?`, 'bot');
+      // Load history into sidebar
+      loadHistoryList();
     } else {
       showAlert('login-alert', result.error || 'Login failed. Please try again.', 'error');
     }
@@ -429,19 +578,32 @@ async function handleRegister() {
 function handleLogout() {
   clearSession();
   localStorage.removeItem(LS_THEME);
-  applyTheme('theme-dark');    // reset to default on sign-out
+  applyTheme('theme-dark');
+  currentConversationId = null;
   refreshAuthUI();
+  clearChatUI();
+  // Clear sidebar history
+  renderHistoryList([]);
+  document.getElementById('history-empty').textContent = 'Sign in to see history';
+  document.getElementById('history-empty').classList.remove('hidden');
+  const btnExport = document.getElementById('btn-export');
+  if (btnExport) btnExport.classList.add('hidden');
   showView('chat');
   renderText('You have been signed out. See you again soon! 👋');
 }
 
 // ── Initialise on page load ────────────────────────────────
 (function init() {
-  // Restore saved theme before anything is rendered
+  // Restore saved theme before anything renders
   const savedTheme = localStorage.getItem(LS_THEME) || 'theme-dark';
   applyTheme(savedTheme);
 
   refreshAuthUI();
   showView('chat');
   chatInput.focus();
+
+  // If already logged in, load history list into sidebar
+  if (loadToken()) {
+    loadHistoryList();
+  }
 })();

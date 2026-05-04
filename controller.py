@@ -12,13 +12,19 @@ from nltk.stem import WordNetLemmatizer
 
 from database.db_queries import (
     all_package_names,
+    create_conversation,
     fetch_company_info,
+    get_conversation_booking_state,
+    get_conversation_messages,
     get_pax_limits,
     get_travel_types,
+    get_user_conversations,
     get_user_preferences,
     lookup_learned_fact,
     save_booking,
     save_learned_fact,
+    save_message,
+    update_conversation_state,
     update_user_theme,
 )
 from handlers.general_handler import get_standard_response
@@ -466,9 +472,56 @@ def get_bot_response(raw: str, token: str | None = None) -> dict:
 # ---------------------------------------------------------------------------
 
 @eel.expose
-def get_bot_response_js(raw: str, token: str | None = None) -> dict:
-    """Eel wrapper around get_bot_response — returns a typed dict to JavaScript."""
-    return get_bot_response(raw, token)
+def get_bot_response_js(
+    raw: str,
+    token: str | None = None,
+    conversation_id: int | None = None,
+) -> dict:
+    """
+    Eel wrapper around get_bot_response with persistent chat history.
+
+    For authenticated users:
+      - Auto-creates a conversation on the first message if conversation_id is None.
+      - Saves the user's input and the bot's response to the messages table.
+      - Serialises the active booking_state to the conversations table.
+
+    Returns:
+      {"response": <bot response dict>, "conversation_id": <int or null>}
+    """
+    response = get_bot_response(raw, token)
+
+    user_payload = get_current_user(token) if token else None
+    active_conv_id = conversation_id  # may be updated below
+
+    if user_payload:
+        uid = user_payload["user_id"]
+
+        # 1. Create a new conversation on the first message
+        if not active_conv_id:
+            title = raw.strip()[:60] or "New Chat"
+            active_conv_id = create_conversation(uid, title)
+
+        if active_conv_id:
+            # 2. Persist user message
+            save_message(active_conv_id, "user", raw, "text")
+
+            # 3. Persist bot response
+            rtype = response.get("type", "text") if isinstance(response, dict) else "text"
+            if rtype == "text":
+                content = response.get("message", "") if isinstance(response, dict) else str(response)
+            else:
+                # Rich response (booking_summary etc.) — serialise the whole dict
+                content = json.dumps(response)
+            save_message(active_conv_id, "bot", content, rtype)
+
+            # 4. Persist booking_state so the flow can be resumed
+            try:
+                state_json = json.dumps(booking_state)
+            except (TypeError, ValueError):
+                state_json = "{}"
+            update_conversation_state(active_conv_id, state_json)
+
+    return {"response": response, "conversation_id": active_conv_id}
 
 
 @eel.expose
@@ -512,6 +565,79 @@ def update_theme_js(token: str, theme_id: str) -> dict:
         return {"ok": False, "error": "Invalid or expired token."}
     ok = update_user_theme(user_payload["user_id"], theme_id)
     return {"ok": ok}
+
+
+@eel.expose
+def get_history_list_js(token: str) -> dict:
+    """Return a list of the user's past conversations."""
+    user_payload = get_current_user(token)
+    if not user_payload:
+        return {"ok": False, "error": "Invalid or expired token."}
+    convs = get_user_conversations(user_payload["user_id"])
+    return {"ok": True, "data": convs}
+
+
+@eel.expose
+def load_conversation_js(token: str, conversation_id: int) -> dict:
+    """
+    Load a past conversation: restore its booking_state on the backend
+    and return all messages so the frontend can re-render them.
+    """
+    global booking_state
+    user_payload = get_current_user(token)
+    if not user_payload:
+        return {"ok": False, "error": "Invalid or expired token."}
+
+    messages = get_conversation_messages(conversation_id)
+    state_json = get_conversation_booking_state(conversation_id)
+    try:
+        booking_state = json.loads(state_json)
+    except (ValueError, TypeError):
+        booking_state = {}
+
+    return {"ok": True, "messages": messages, "conversation_id": conversation_id}
+
+
+@eel.expose
+def export_conversation_js(token: str, conversation_id: int) -> dict:
+    """Format a conversation as a plain-text string suitable for download."""
+    user_payload = get_current_user(token)
+    if not user_payload:
+        return {"ok": False, "error": "Invalid or expired token."}
+
+    messages = get_conversation_messages(conversation_id)
+    lines = ["Nexus — Werdora Travel Chat Export", "=" * 40, ""]
+    for m in messages:
+        label = "You" if m["sender"] == "user" else "Nexus"
+        rtype = m.get("response_type", "text")
+        if rtype != "text":
+            try:
+                parsed = json.loads(m["content"])
+                content = json.dumps(parsed, indent=2)
+            except (ValueError, TypeError):
+                content = m["content"]
+        else:
+            content = m["content"]
+        lines.append(f"[{label}]")
+        lines.append(content)
+        lines.append("")
+
+    return {"ok": True, "text": "\n".join(lines)}
+
+
+@eel.expose
+def new_conversation_js(token: str) -> dict:
+    """
+    Reset the backend booking_state for a fresh conversation.
+    Returns ok so the frontend knows the server state was cleared.
+    """
+    global booking_state, learning_state, is_clarifying, clarify_tag, clarify_sentence
+    booking_state  = {}
+    learning_state = LearningState()
+    is_clarifying  = False
+    clarify_tag    = ""
+    clarify_sentence = ""
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------------------

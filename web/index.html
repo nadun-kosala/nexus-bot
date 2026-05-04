@@ -118,6 +118,23 @@
     }
     /* Separator line (━━━) rendered as bold block */
     .bot-content p:has(> strong:only-child) { margin: 0.3rem 0; }
+
+    /* ── Sidebar ──────────────────────────── */
+    #sidebar {
+      width: 220px;
+      min-width: 220px;
+      transition: transform 0.25s ease, opacity 0.25s ease;
+    }
+    #sidebar.sidebar-hidden {
+      transform: translateX(-100%);
+      opacity: 0;
+      pointer-events: none;
+      position: absolute;
+      z-index: 20;
+    }
+    #history-list::-webkit-scrollbar { width: 3px; }
+    #history-list::-webkit-scrollbar-track { background: transparent; }
+    #history-list::-webkit-scrollbar-thumb { background: #3A3A52; border-radius: 99px; }
   </style>
 </head>
 
@@ -135,6 +152,16 @@
 
       <!-- Logo + Title -->
       <div class="flex items-center gap-3">
+        <!-- Hamburger — toggles sidebar -->
+        <button id="btn-sidebar-toggle"
+                onclick="toggleSidebar()"
+                class="w-8 h-8 flex items-center justify-center rounded-lg
+                       text-gray-400 hover:text-white hover:bg-white/10 transition-all"
+                title="Toggle history">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </button>
         <div class="w-9 h-9 rounded-xl bg-brand flex items-center justify-center shadow-lg">
           <svg class="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round"
@@ -179,51 +206,100 @@
       <!-- ============================================================
            1. CHAT VIEW  (default)
       ============================================================ -->
-      <div id="view-chat" class="view active flex-col h-full">
+      <div id="view-chat" class="view active h-full w-full">
+        <!-- Flex row: sidebar | chat panel -->
+        <div class="flex h-full w-full overflow-hidden relative">
 
-        <!-- Message history -->
-        <div id="chat-messages"
-             class="flex-1 overflow-y-auto px-4 py-4 space-y-3 scroll-smooth">
+          <!-- ── LEFT SIDEBAR ─────────────────────── -->
+          <div id="sidebar"
+               class="sidebar-hidden flex flex-col bg-surface border-r border-surface-border h-full overflow-hidden">
 
-          <!-- Welcome bubble -->
-          <div class="flex items-start gap-2 animate-fade-in">
-            <div class="w-7 h-7 rounded-full bg-brand/20 border border-brand/40
-                        flex items-center justify-center shrink-0 mt-0.5">
-              <svg class="w-3.5 h-3.5 text-brand" fill="currentColor" viewBox="0 0 20 20">
-                <path d="M2 5a2 2 0 012-2h7a2 2 0 012 2v4a2 2 0 01-2 2H9l-3 3v-3H4a2 2 0 01-2-2V5z"/>
-                <path d="M15 7v2a4 4 0 01-4 4H9.828l-1.766 1.767c.28.149.599.233.938.233h2l3 3v-3h2a2 2 0 002-2V9a2 2 0 00-2-2h-1z"/>
-              </svg>
+            <!-- New Chat button -->
+            <div class="p-3 shrink-0">
+              <button onclick="startNewChat()"
+                      class="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl
+                             bg-brand/15 hover:bg-brand/25 border border-brand/30
+                             text-brand text-xs font-semibold transition-all active:scale-95">
+                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+                </svg>
+                New Chat
+              </button>
             </div>
-            <div class="bg-surface-raised rounded-2xl rounded-tl-sm px-4 py-2.5 max-w-[70%] lg:max-w-[60%]">
-              <p class="text-gray-200 text-sm msg-text">
-                👋 Ayubowan! I'm <span class="gradient-text font-semibold">Nexus</span>, your Sri Lanka travel assistant.<br/>
-                Ask me about tour packages, itineraries, or bookings!
-              </p>
-            </div>
-          </div>
-        </div>
 
-        <!-- Input bar -->
-        <div class="px-4 py-3 bg-surface-raised border-t border-surface-border shrink-0">
-          <div class="flex items-center gap-2">
-            <input id="chat-input"
-                   type="text"
-                   placeholder="Type a message…"
-                   autocomplete="off"
-                   onkeydown="if(event.key==='Enter') sendMessage()"
-                   class="nexus-input flex-1 bg-surface border border-surface-border text-gray-100
-                          text-sm rounded-xl px-4 py-2.5 placeholder-gray-500 transition-all" />
-            <button id="btn-send"
-                    onclick="sendMessage()"
-                    class="w-10 h-10 rounded-xl bg-brand hover:bg-brand-dark text-white flex items-center
-                           justify-center transition-all duration-200 active:scale-95 shadow-lg shrink-0">
-              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5"/>
-              </svg>
-            </button>
-          </div>
-        </div>
-      </div><!-- /chat -->
+            <!-- Section label -->
+            <p class="px-4 pb-1 text-[10px] text-gray-600 font-semibold uppercase tracking-wider shrink-0">History</p>
+
+            <!-- History list -->
+            <div id="history-list"
+                 class="flex-1 overflow-y-auto px-2 pb-3 space-y-0.5">
+              <p id="history-empty"
+                 class="text-gray-600 text-xs text-center mt-6 px-3">Sign in to see history</p>
+            </div>
+          </div><!-- /sidebar -->
+
+          <!-- ── CHAT PANEL ─────────────────────── -->
+          <div class="flex-1 flex flex-col h-full overflow-hidden">
+
+            <!-- Message history -->
+            <div id="chat-messages"
+                 class="flex-1 overflow-y-auto px-4 py-4 space-y-3 scroll-smooth">
+
+              <!-- Welcome bubble -->
+              <div class="flex items-start gap-2 animate-fade-in">
+                <div class="w-7 h-7 rounded-full bg-brand/20 border border-brand/40
+                            flex items-center justify-center shrink-0 mt-0.5">
+                  <svg class="w-3.5 h-3.5 text-brand" fill="currentColor" viewBox="0 0 20 20">
+                    <path d="M2 5a2 2 0 012-2h7a2 2 0 012 2v4a2 2 0 01-2 2H9l-3 3v-3H4a2 2 0 01-2-2V5z"/>
+                    <path d="M15 7v2a4 4 0 01-4 4H9.828l-1.766 1.767c.28.149.599.233.938.233h2l3 3v-3h2a2 2 0 002-2V9a2 2 0 00-2-2h-1z"/>
+                  </svg>
+                </div>
+                <div class="bg-surface-raised rounded-2xl rounded-tl-sm px-4 py-2.5 max-w-[70%] lg:max-w-[60%]">
+                  <p class="text-gray-200 text-sm">
+                    👋 Ayubowan! I'm <span class="gradient-text font-semibold">Nexus</span>, your Sri Lanka travel assistant.<br/>
+                    Ask me about tour packages, itineraries, or bookings!
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Input bar -->
+            <div class="px-4 py-3 bg-surface-raised border-t border-surface-border shrink-0">
+              <!-- Export + input row -->
+              <div class="flex items-center gap-2 mb-2">
+                <button id="btn-export"
+                        onclick="exportChat()"
+                        class="hidden flex items-center gap-1.5 text-xs text-gray-500 hover:text-gray-300
+                               transition-colors px-2 py-1 rounded-lg hover:bg-white/5"
+                        title="Export chat">
+                  <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round"
+                          d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                  </svg>
+                  Export
+                </button>
+              </div>
+              <div class="flex items-center gap-2">
+                <input id="chat-input"
+                       type="text"
+                       placeholder="Type a message…"
+                       autocomplete="off"
+                       onkeydown="if(event.key==='Enter') sendMessage()"
+                       class="nexus-input flex-1 bg-surface border border-surface-border text-gray-100
+                              text-sm rounded-xl px-4 py-2.5 placeholder-gray-500 transition-all" />
+                <button id="btn-send"
+                        onclick="sendMessage()"
+                        class="w-10 h-10 rounded-xl bg-brand hover:bg-brand-dark text-white flex items-center
+                               justify-center transition-all duration-200 active:scale-95 shadow-lg shrink-0">
+                  <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div><!-- /chat panel -->
+        </div><!-- /flex row -->
+      </div><!-- /chat view -->
 
 
       <!-- ============================================================

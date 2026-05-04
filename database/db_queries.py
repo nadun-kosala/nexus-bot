@@ -486,3 +486,151 @@ def update_user_theme(user_id: int, theme_id: str) -> bool:
     except sqlite3.Error as e:
         print(f"[db_queries] update_user_theme error: {e}")
         return False
+
+
+# ---------------------------------------------------------------------------
+# Chat History schema & CRUD helpers
+# ---------------------------------------------------------------------------
+
+def _ensure_chat_tables(con: sqlite3.Connection) -> None:
+    """Create conversations and messages tables if they don't yet exist."""
+    con.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS conversations (
+            id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id            INTEGER NOT NULL,
+            title              TEXT    NOT NULL DEFAULT 'New Chat',
+            booking_state_json TEXT    NOT NULL DEFAULT '{}',
+            created_at         DATETIME DEFAULT (datetime('now')),
+            updated_at         DATETIME DEFAULT (datetime('now')),
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        );
+
+        CREATE TABLE IF NOT EXISTS messages (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            conversation_id INTEGER NOT NULL,
+            sender          TEXT    NOT NULL CHECK(sender IN ('user','bot')),
+            response_type   TEXT    NOT NULL DEFAULT 'text',
+            content         TEXT    NOT NULL,
+            created_at      DATETIME DEFAULT (datetime('now')),
+            FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+        );
+        """
+    )
+
+
+def create_conversation(user_id: int, title: str = "New Chat") -> int | None:
+    """Insert a new conversation row and return its id."""
+    try:
+        with get_connection() as con:
+            _ensure_chat_tables(con)
+            cur = con.execute(
+                "INSERT INTO conversations (user_id, title) VALUES (?, ?)",
+                (user_id, title[:80]),
+            )
+            con.commit()
+            return cur.lastrowid
+    except sqlite3.Error as e:
+        print(f"[db_queries] create_conversation error: {e}")
+        return None
+
+
+def save_message(
+    conversation_id: int,
+    sender: str,
+    content: str,
+    response_type: str = "text",
+) -> bool:
+    """Append a message row; content is always stored as str (JSON-encoded if needed)."""
+    try:
+        with get_connection() as con:
+            _ensure_chat_tables(con)
+            con.execute(
+                """
+                INSERT INTO messages (conversation_id, sender, response_type, content)
+                VALUES (?, ?, ?, ?)
+                """,
+                (conversation_id, sender, response_type, content),
+            )
+            con.execute(
+                "UPDATE conversations SET updated_at = datetime('now') WHERE id = ?",
+                (conversation_id,),
+            )
+            con.commit()
+        return True
+    except sqlite3.Error as e:
+        print(f"[db_queries] save_message error: {e}")
+        return False
+
+
+def update_conversation_state(conversation_id: int, state_json: str) -> bool:
+    """Persist the booking_state JSON blob for a conversation."""
+    try:
+        with get_connection() as con:
+            con.execute(
+                """
+                UPDATE conversations
+                SET booking_state_json = ?, updated_at = datetime('now')
+                WHERE id = ?
+                """,
+                (state_json, conversation_id),
+            )
+            con.commit()
+        return True
+    except sqlite3.Error as e:
+        print(f"[db_queries] update_conversation_state error: {e}")
+        return False
+
+
+def get_user_conversations(user_id: int) -> list[dict]:
+    """Return all conversations for a user, newest first."""
+    try:
+        with get_connection() as con:
+            _ensure_chat_tables(con)
+            rows = con.execute(
+                """
+                SELECT id, title, created_at, updated_at
+                FROM conversations
+                WHERE user_id = ?
+                ORDER BY updated_at DESC
+                """,
+                (user_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+    except sqlite3.Error as e:
+        print(f"[db_queries] get_user_conversations error: {e}")
+        return []
+
+
+def get_conversation_messages(conversation_id: int) -> list[dict]:
+    """Return all messages for a conversation in chronological order."""
+    try:
+        with get_connection() as con:
+            _ensure_chat_tables(con)
+            rows = con.execute(
+                """
+                SELECT sender, response_type, content, created_at
+                FROM messages
+                WHERE conversation_id = ?
+                ORDER BY id ASC
+                """,
+                (conversation_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+    except sqlite3.Error as e:
+        print(f"[db_queries] get_conversation_messages error: {e}")
+        return []
+
+
+def get_conversation_booking_state(conversation_id: int) -> str:
+    """Return the raw booking_state_json string for a conversation."""
+    try:
+        with get_connection() as con:
+            row = con.execute(
+                "SELECT booking_state_json FROM conversations WHERE id = ?",
+                (conversation_id,),
+            ).fetchone()
+        return row["booking_state_json"] if row else "{}"
+    except sqlite3.Error as e:
+        print(f"[db_queries] get_conversation_booking_state error: {e}")
+        return "{}"
