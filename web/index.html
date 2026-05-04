@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nexus — Werdora Travel Assistant</title>
+  <meta name="description" content="Nexus is your intelligent Sri Lanka tourism assistant by Werdora Travel. Ask about packages, itineraries, and bookings." />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Eel JS Bridge -->
+  <script type="text/javascript" src="/eel.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            brand: { DEFAULT: '#6C63FF', light: '#8B85FF', dark: '#4B44CC' },
+            surface: { DEFAULT: '#1E1E2E', raised: '#2A2A3E', border: '#3A3A52' },
+          },
+          keyframes: {
+            fadeIn:    { from: { opacity: 0, transform: 'translateY(8px)' }, to: { opacity: 1, transform: 'translateY(0)' } },
+            blink:     { '0%,100%': { opacity: 1 }, '50%': { opacity: 0 } },
+            slideIn:   { from: { opacity: 0, transform: 'scale(0.96)' }, to: { opacity: 1, transform: 'scale(1)' } },
+          },
+          animation: {
+            'fade-in':  'fadeIn 0.3s ease-out forwards',
+            'blink':    'blink 1s step-end infinite',
+            'slide-in': 'slideIn 0.25s ease-out forwards',
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    body { font-family: 'Inter', sans-serif; background: #0F0F1A; }
+
+    /* Scrollbar styling */
+    #chat-messages::-webkit-scrollbar { width: 4px; }
+    #chat-messages::-webkit-scrollbar-track { background: transparent; }
+    #chat-messages::-webkit-scrollbar-thumb { background: #3A3A52; border-radius: 99px; }
+
+    /* Typing indicator dots */
+    .dot { width: 6px; height: 6px; border-radius: 50%; background: #6C63FF; animation: blink 1.2s ease-in-out infinite; }
+    .dot:nth-child(2) { animation-delay: 0.2s; }
+    .dot:nth-child(3) { animation-delay: 0.4s; }
+
+    /* Input focus ring */
+    .nexus-input:focus { outline: none; border-color: #6C63FF; box-shadow: 0 0 0 3px rgba(108,99,255,0.25); }
+
+    /* Message bubble pre-wrap */
+    .msg-text { white-space: pre-wrap; word-break: break-word; }
+
+    /* Gradient text */
+    .gradient-text {
+      background: linear-gradient(135deg, #6C63FF, #A78BFA);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    /* View transition */
+    .view { display: none; }
+    .view.active { display: flex; }
+  </style>
+</head>
+
+<body class="min-h-screen flex items-center justify-center p-4">
+
+  <!-- ================================================================
+       APP SHELL  (500 × 750 matches eel.start size)
+  ================================================================ -->
+  <div id="app-shell"
+       class="w-full max-w-[500px] h-[750px] rounded-3xl overflow-hidden flex flex-col
+              bg-surface shadow-2xl border border-surface-border relative">
+
+    <!-- ── HEADER ─────────────────────────────────────────────────── -->
+    <header class="flex items-center justify-between px-5 py-4
+                   bg-surface-raised border-b border-surface-border shrink-0">
+
+      <!-- Logo + Title -->
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-brand flex items-center justify-center shadow-lg">
+          <svg class="w-5 h-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round"
+                  d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945
+                     M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064
+                     M15 20.488V18a2 2 0 012-2h3.064
+                     M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-white font-semibold text-sm leading-tight">Nexus</h1>
+          <p class="text-xs text-gray-400 leading-tight">Werdora Travel</p>
+        </div>
+      </div>
+
+      <!-- Auth button area -->
+      <div class="flex items-center gap-2">
+        <!-- When logged out: Sign In -->
+        <button id="btn-show-login"
+                onclick="showView('login')"
+                class="hidden text-xs font-medium px-3 py-1.5 rounded-lg border border-brand text-brand
+                       hover:bg-brand hover:text-white transition-all duration-200">
+          Sign In
+        </button>
+
+        <!-- When logged in: avatar + name -->
+        <button id="btn-show-profile"
+                onclick="showView('profile')"
+                class="hidden flex items-center gap-2 group">
+          <div class="w-8 h-8 rounded-full bg-gradient-to-br from-brand to-purple-400
+                      flex items-center justify-center text-white text-xs font-bold
+                      ring-2 ring-brand/30 group-hover:ring-brand/60 transition-all">
+            <span id="avatar-initials">??</span>
+          </div>
+        </button>
+      </div>
+    </header>
+
+    <!-- ── VIEWS CONTAINER ─────────────────────────────────────────── -->
+    <div class="flex-1 overflow-hidden relative">
+
+      <!-- ============================================================
+           1. CHAT VIEW  (default)
+      ============================================================ -->
+      <div id="view-chat" class="view active flex-col h-full">
+
+        <!-- Message history -->
+        <div id="chat-messages"
+             class="flex-1 overflow-y-auto px-4 py-4 space-y-3 scroll-smooth">
+
+          <!-- Welcome bubble -->
+          <div class="flex items-start gap-2 animate-fade-in">
+            <div class="w-7 h-7 rounded-full bg-brand/20 border border-brand/40
+                        flex items-center justify-center shrink-0 mt-0.5">
+              <svg class="w-3.5 h-3.5 text-brand" fill="currentColor" viewBox="0 0 20 20">
+                <path d="M2 5a2 2 0 012-2h7a2 2 0 012 2v4a2 2 0 01-2 2H9l-3 3v-3H4a2 2 0 01-2-2V5z"/>
+                <path d="M15 7v2a4 4 0 01-4 4H9.828l-1.766 1.767c.28.149.599.233.938.233h2l3 3v-3h2a2 2 0 002-2V9a2 2 0 00-2-2h-1z"/>
+              </svg>
+            </div>
+            <div class="bg-surface-raised rounded-2xl rounded-tl-sm px-4 py-2.5 max-w-[80%]">
+              <p class="text-gray-200 text-sm msg-text">
+                👋 Ayubowan! I'm <span class="gradient-text font-semibold">Nexus</span>, your Sri Lanka travel assistant.<br/>
+                Ask me about tour packages, itineraries, or bookings!
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Input bar -->
+        <div class="px-4 py-3 bg-surface-raised border-t border-surface-border shrink-0">
+          <div class="flex items-center gap-2">
+            <input id="chat-input"
+                   type="text"
+                   placeholder="Type a message…"
+                   autocomplete="off"
+                   onkeydown="if(event.key==='Enter') sendMessage()"
+                   class="nexus-input flex-1 bg-surface border border-surface-border text-gray-100
+                          text-sm rounded-xl px-4 py-2.5 placeholder-gray-500 transition-all" />
+            <button id="btn-send"
+                    onclick="sendMessage()"
+                    class="w-10 h-10 rounded-xl bg-brand hover:bg-brand-dark text-white flex items-center
+                           justify-center transition-all duration-200 active:scale-95 shadow-lg shrink-0">
+              <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6 12L3.269 3.126A59.768 59.768 0 0121.485 12 59.77 59.77 0 013.27 20.876L5.999 12zm0 0h7.5"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </div><!-- /chat -->
+
+
+      <!-- ============================================================
+           2. LOGIN VIEW
+      ============================================================ -->
+      <div id="view-login" class="view flex-col h-full overflow-y-auto px-6 py-8">
+
+        <div class="flex flex-col gap-1 mb-8">
+          <h2 class="text-white text-2xl font-bold">Welcome back 👋</h2>
+          <p class="text-gray-400 text-sm">Sign in to your Werdora Travel account</p>
+        </div>
+
+        <div id="login-alert" class="hidden mb-4 text-sm px-4 py-3 rounded-xl border"></div>
+
+        <div class="space-y-4">
+          <div>
+            <label class="block text-xs font-medium text-gray-400 mb-1.5">Email address</label>
+            <input id="login-email" type="email" placeholder="you@example.com" autocomplete="email"
+                   class="nexus-input w-full bg-surface-raised border border-surface-border text-gray-100
+                          text-sm rounded-xl px-4 py-3 placeholder-gray-600 transition-all" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-gray-400 mb-1.5">Password</label>
+            <input id="login-password" type="password" placeholder="••••••••" autocomplete="current-password"
+                   class="nexus-input w-full bg-surface-raised border border-surface-border text-gray-100
+                          text-sm rounded-xl px-4 py-3 placeholder-gray-600 transition-all"
+                   onkeydown="if(event.key==='Enter') handleLogin()" />
+          </div>
+        </div>
+
+        <button id="btn-login" onclick="handleLogin()"
+                class="mt-6 w-full bg-brand hover:bg-brand-dark text-white font-semibold text-sm
+                       py-3 rounded-xl transition-all duration-200 active:scale-[0.98] shadow-lg">
+          Sign In
+        </button>
+
+        <p class="mt-6 text-center text-sm text-gray-500">
+          Don't have an account?
+          <button onclick="showView('register')"
+                  class="text-brand hover:text-brand-light font-medium transition-colors">
+            Create one
+          </button>
+        </p>
+
+        <button onclick="showView('chat')"
+                class="mt-4 w-full text-center text-xs text-gray-600 hover:text-gray-400 transition-colors">
+          ← Back to chat
+        </button>
+      </div><!-- /login -->
+
+
+      <!-- ============================================================
+           3. REGISTER VIEW
+      ============================================================ -->
+      <div id="view-register" class="view flex-col h-full overflow-y-auto px-6 py-8">
+
+        <div class="flex flex-col gap-1 mb-8">
+          <h2 class="text-white text-2xl font-bold">Create account ✈️</h2>
+          <p class="text-gray-400 text-sm">Join Werdora Travel to save bookings</p>
+        </div>
+
+        <div id="register-alert" class="hidden mb-4 text-sm px-4 py-3 rounded-xl border"></div>
+
+        <div class="space-y-4">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-gray-400 mb-1.5">First name</label>
+              <input id="reg-firstname" type="text" placeholder="John" autocomplete="given-name"
+                     class="nexus-input w-full bg-surface-raised border border-surface-border text-gray-100
+                            text-sm rounded-xl px-4 py-3 placeholder-gray-600 transition-all" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-gray-400 mb-1.5">Last name</label>
+              <input id="reg-lastname" type="text" placeholder="Doe" autocomplete="family-name"
+                     class="nexus-input w-full bg-surface-raised border border-surface-border text-gray-100
+                            text-sm rounded-xl px-4 py-3 placeholder-gray-600 transition-all" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-gray-400 mb-1.5">Email address</label>
+            <input id="reg-email" type="email" placeholder="you@example.com" autocomplete="email"
+                   class="nexus-input w-full bg-surface-raised border border-surface-border text-gray-100
+                          text-sm rounded-xl px-4 py-3 placeholder-gray-600 transition-all" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-gray-400 mb-1.5">Password</label>
+            <input id="reg-password" type="password" placeholder="Min. 6 characters" autocomplete="new-password"
+                   class="nexus-input w-full bg-surface-raised border border-surface-border text-gray-100
+                          text-sm rounded-xl px-4 py-3 placeholder-gray-600 transition-all"
+                   onkeydown="if(event.key==='Enter') handleRegister()" />
+          </div>
+        </div>
+
+        <button id="btn-register" onclick="handleRegister()"
+                class="mt-6 w-full bg-brand hover:bg-brand-dark text-white font-semibold text-sm
+                       py-3 rounded-xl transition-all duration-200 active:scale-[0.98] shadow-lg">
+          Create Account
+        </button>
+
+        <p class="mt-6 text-center text-sm text-gray-500">
+          Already have an account?
+          <button onclick="showView('login')"
+                  class="text-brand hover:text-brand-light font-medium transition-colors">
+            Sign in
+          </button>
+        </p>
+
+        <button onclick="showView('chat')"
+                class="mt-4 w-full text-center text-xs text-gray-600 hover:text-gray-400 transition-colors">
+          ← Back to chat
+        </button>
+      </div><!-- /register -->
+
+
+      <!-- ============================================================
+           4. PROFILE VIEW
+      ============================================================ -->
+      <div id="view-profile" class="view flex-col h-full overflow-y-auto px-6 py-8">
+
+        <div class="flex flex-col items-center gap-4 mb-8">
+          <div class="w-20 h-20 rounded-full bg-gradient-to-br from-brand to-purple-400
+                      flex items-center justify-center text-white text-2xl font-bold
+                      ring-4 ring-brand/30 shadow-xl">
+            <span id="profile-initials">?</span>
+          </div>
+          <div class="text-center">
+            <h2 id="profile-name" class="text-white text-xl font-bold">—</h2>
+            <p id="profile-email" class="text-gray-400 text-sm mt-0.5">—</p>
+          </div>
+        </div>
+
+        <!-- Info card -->
+        <div class="bg-surface-raised rounded-2xl border border-surface-border divide-y divide-surface-border mb-6">
+          <div class="px-5 py-4 flex items-center justify-between">
+            <span class="text-xs text-gray-500 font-medium uppercase tracking-wider">Full Name</span>
+            <span id="profile-name-detail" class="text-sm text-gray-200 font-medium">—</span>
+          </div>
+          <div class="px-5 py-4 flex items-center justify-between">
+            <span class="text-xs text-gray-500 font-medium uppercase tracking-wider">Email</span>
+            <span id="profile-email-detail" class="text-sm text-gray-200 font-medium">—</span>
+          </div>
+          <div class="px-5 py-4 flex items-center justify-between">
+            <span class="text-xs text-gray-500 font-medium uppercase tracking-wider">Status</span>
+            <span class="text-xs bg-green-500/20 text-green-400 font-medium px-2.5 py-1 rounded-full border border-green-500/30">
+              Active
+            </span>
+          </div>
+        </div>
+
+        <button onclick="handleLogout()"
+                class="w-full bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400
+                       font-semibold text-sm py-3 rounded-xl transition-all duration-200 active:scale-[0.98]">
+          Sign Out
+        </button>
+
+        <button onclick="showView('chat')"
+                class="mt-3 w-full text-center text-xs text-gray-600 hover:text-gray-400 transition-colors">
+          ← Back to chat
+        </button>
+      </div><!-- /profile -->
+
+    </div><!-- /views container -->
+
+    <!-- ── STATUS BAR ─────────────────────────────────────────────── -->
+    <div class="px-5 py-2 bg-surface-raised border-t border-surface-border flex items-center gap-2 shrink-0">
+      <div class="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse"></div>
+      <p class="text-xs text-gray-500">Nexus AI · Powered by Werdora Travel</p>
+    </div>
+
+  </div><!-- /app-shell -->
+
+  <script src="script.js"></script>
+</body>
+</html>

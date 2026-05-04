@@ -5,6 +5,7 @@ import os
 import re
 import sys
 
+import eel
 import nltk
 import torch
 from nltk.stem import WordNetLemmatizer
@@ -32,7 +33,7 @@ from handlers.tour_handler import (
     handle_inquire_packages,
 )
 
-from handlers.auth_handler import get_current_user 
+from handlers.auth_handler import get_current_user, login_user, register_user
 
 for _res in ("punkt", "wordnet", "omw-1.4", "punkt_tab"):
     try:
@@ -329,11 +330,15 @@ def dispatch_tag(tag: str, sentence: str, booking_state: dict, user_payload: dic
     return get_standard_response(tag, intents_data), booking_state
 
 
+# ---------------------------------------------------------------------------
+# Global state
+# ---------------------------------------------------------------------------
 learning_state = LearningState()
 is_clarifying = False
 clarify_tag = ""
 clarify_sentence = ""
 booking_state: dict = {}
+
 
 def get_bot_response(raw: str, token: str | None = None) -> str:
     global learning_state, is_clarifying, clarify_tag, clarify_sentence, booking_state
@@ -433,22 +438,37 @@ def get_bot_response(raw: str, token: str | None = None) -> str:
         reply, learning_state = handle_low_confidence(raw, tag, ADMIN_DATA_TAGS)
         return reply
 
-if __name__ == "__main__":
-    print(f"\n{'='*58}")
-    print(f"  {BOT_NAME} — Sri Lanka Tourism Assistant")
-    print("  Type 'quit' to exit at any time.")
-    print(f"{'='*58}\n")
 
-    while True:
-        try:
-            user_input = input("You: ").strip()
-            if user_input.lower() in {"quit", "exit"}:
-                print(f"{BOT_NAME}: Goodbye! Have a wonderful trip. 🌴")
-                break
-            
-            response = get_bot_response(user_input, token=None)
-            print(f"{BOT_NAME}: {response}")
-            
-        except (EOFError, KeyboardInterrupt):
-            print(f"\n{BOT_NAME}: Goodbye! Have a wonderful trip. 🌴")
-            break
+# ---------------------------------------------------------------------------
+# Eel-exposed functions (JS → Python bridge)
+# ---------------------------------------------------------------------------
+
+@eel.expose
+def get_bot_response_js(raw: str, token: str | None = None) -> str:
+    """Eel wrapper around get_bot_response — called from JavaScript."""
+    return get_bot_response(raw, token)
+
+
+@eel.expose
+def login_user_js(email: str, password: str) -> dict:
+    """Expose login_user to JavaScript. Returns {ok, data} dict."""
+    ok, result = login_user(email, password)
+    if ok:
+        return {"ok": True, "data": result}
+    return {"ok": False, "error": result}
+
+
+@eel.expose
+def register_user_js(first_name: str, last_name: str, email: str, password: str) -> dict:
+    """Expose register_user to JavaScript. Returns {ok, message} dict."""
+    ok, message = register_user(first_name, last_name, email, password)
+    return {"ok": ok, "message": message}
+
+
+# ---------------------------------------------------------------------------
+# Entry point — launch Eel desktop window
+# ---------------------------------------------------------------------------
+
+if __name__ == "__main__":
+    eel.init("web")
+    eel.start("index.html", size=(500, 750))
