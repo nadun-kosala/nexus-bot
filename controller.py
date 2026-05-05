@@ -705,9 +705,55 @@ def new_conversation_js(token: str) -> dict:
     return {"ok": True}
 
 
-# ---------------------------------------------------------------------------
-# Entry point — launch Eel desktop window
-# ---------------------------------------------------------------------------
+@eel.expose
+def finalize_booking_js(token: str, conversation_id: int | None = None) -> dict:
+    """
+    Finalize and save a booking from the current booking_state.
+    
+    This function is called when a user clicks the "Confirm" button on the
+    booking summary card. It:
+    1. Validates that booking_state is in the awaiting_confirm stage
+    2. Saves the booking to the database
+    3. Clears the booking_state for future bookings
+    4. Returns success/failure status
+    """
+    global booking_state
+
+    # Validate that we have a current booking in awaiting_confirm state
+    if not booking_state.get("awaiting_confirm"):
+        return {
+            "ok": False,
+            "error": "No booking to confirm at this time. Please start a new booking."
+        }
+
+    # Validate user is authenticated
+    user_payload = get_current_user(token)
+    if not user_payload:
+        return {"ok": False, "error": "Invalid or expired token. Please sign in again."}
+
+    # Attempt to save the booking
+    try:
+        if save_booking(booking_state["data"]):
+            # Clear the booking state on success
+            booking_state = {}
+            return {
+                "ok": True,
+                "message": "✅ Your booking has been confirmed and is awaiting admin approval. We'll contact you soon!"
+            }
+        else:
+            return {
+                "ok": False,
+                "error": "Failed to save booking. Please try again or contact us directly."
+            }
+    except Exception as e:
+        print(f"[controller.py] finalize_booking_js error: {e}")
+        return {
+            "ok": False,
+            "error": f"An error occurred: {str(e)}"
+        }
+
+
+
 
 if __name__ == "__main__":
     eel.init("web")

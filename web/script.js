@@ -391,16 +391,14 @@ function renderBookingSummary(response) {
     <div class="bg-surface border-t border-surface-border px-4 py-3">
       <p class="text-gray-400 text-xs mb-2">Shall I confirm this booking?</p>
       <div class="flex gap-2">
-        <button onclick="sendMessage()" id="_confirm-yes"
-                class="flex-1 bg-green-500/20 hover:bg-green-500/30 border border-green-500/40 text-green-400
-                       text-xs font-semibold py-2 rounded-xl transition-all active:scale-95"
-                onclick="document.getElementById('chat-input').value='yes'; sendMessage();">
+        <button class="flex-1 bg-green-500/20 hover:bg-green-500/30 border border-green-500/40 text-green-400
+                       text-xs font-semibold py-2 rounded-xl transition-all active:scale-95 booking-confirm-btn"
+                data-action="confirm">
           ✅ Confirm
         </button>
-        <button
-                class="flex-1 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400
-                       text-xs font-semibold py-2 rounded-xl transition-all active:scale-95"
-                onclick="document.getElementById('chat-input').value='no'; sendMessage();">
+        <button class="flex-1 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400
+                       text-xs font-semibold py-2 rounded-xl transition-all active:scale-95 booking-confirm-btn"
+                data-action="cancel">
           ❌ Cancel
         </button>
       </div>
@@ -910,6 +908,52 @@ function handleLogout() {
   showView('chat');
   renderText('You have been signed out. See you again soon! 👋');
 }
+
+// ── Booking Confirmation Button Handler (Event Delegation) ─────
+/**
+ * When a booking confirmation button is clicked, we handle it here instead of
+ * relying on inline onclick attributes. This ensures proper handling of dynamically
+ * rendered elements.
+ */
+document.addEventListener('click', async (event) => {
+  const btn = event.target.closest('.booking-confirm-btn');
+  if (!btn) return;
+
+  const action = btn.dataset.action; // 'confirm' or 'cancel'
+  btn.disabled = true;
+  btn.style.opacity = '0.6';
+
+  try {
+    // Determine the message to send
+    const message = action === 'confirm' ? 'yes' : 'no';
+
+    // Send message to bot via the same path as sendMessage()
+    appendMessage(message, 'user');
+    showTyping();
+
+    const token = loadToken();
+    const result = await eel.get_bot_response_js(message, token, currentConversationId)();
+    hideTyping();
+
+    // Update conversation tracking
+    if (result.conversation_id && result.conversation_id !== currentConversationId) {
+      currentConversationId = result.conversation_id;
+      const btnExport = document.getElementById('btn-export');
+      if (btnExport) btnExport.classList.remove('hidden');
+      loadHistoryList();
+      highlightHistoryItem(currentConversationId);
+    }
+
+    renderBotResponse(result.response);
+  } catch (err) {
+    hideTyping();
+    renderText('⚠️ Booking confirmation failed. Please try again.');
+    console.error('[Nexus] bookingConfirmBtn error:', err);
+  } finally {
+    btn.disabled = false;
+    btn.style.opacity = '1';
+  }
+});
 
 // ── Initialise on page load ────────────────────────────────
 (function init() {
