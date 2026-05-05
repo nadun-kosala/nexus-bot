@@ -424,21 +424,6 @@ def fetch_user_by_email(email: str) -> dict | None:
 
 DEFAULT_THEME = "theme-dark"
 
-
-def _ensure_preferences_table(con: sqlite3.Connection) -> None:
-    """Create user_preferences table if it does not yet exist."""
-    con.execute(
-        """
-        CREATE TABLE IF NOT EXISTS user_preferences (
-            id      INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL UNIQUE,
-            theme_id TEXT NOT NULL DEFAULT 'theme-dark',
-            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-        )
-        """
-    )
-
-
 def get_user_preferences(user_id: int) -> dict:
     """
     Return the preferences dict for user_id.
@@ -446,7 +431,6 @@ def get_user_preferences(user_id: int) -> dict:
     """
     try:
         with get_connection() as con:
-            _ensure_preferences_table(con)
             row = con.execute(
                 "SELECT theme_id FROM user_preferences WHERE user_id = ?",
                 (user_id,),
@@ -472,7 +456,6 @@ def update_user_theme(user_id: int, theme_id: str) -> bool:
     """
     try:
         with get_connection() as con:
-            _ensure_preferences_table(con)
             con.execute(
                 """
                 INSERT INTO user_preferences (user_id, theme_id)
@@ -492,38 +475,10 @@ def update_user_theme(user_id: int, theme_id: str) -> bool:
 # Chat History schema & CRUD helpers
 # ---------------------------------------------------------------------------
 
-def _ensure_chat_tables(con: sqlite3.Connection) -> None:
-    """Create conversations and messages tables if they don't yet exist."""
-    con.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS conversations (
-            id                 INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id            INTEGER NOT NULL,
-            title              TEXT    NOT NULL DEFAULT 'New Chat',
-            booking_state_json TEXT    NOT NULL DEFAULT '{}',
-            created_at         DATETIME DEFAULT (datetime('now')),
-            updated_at         DATETIME DEFAULT (datetime('now')),
-            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-        );
-
-        CREATE TABLE IF NOT EXISTS messages (
-            id              INTEGER PRIMARY KEY AUTOINCREMENT,
-            conversation_id INTEGER NOT NULL,
-            sender          TEXT    NOT NULL CHECK(sender IN ('user','bot')),
-            response_type   TEXT    NOT NULL DEFAULT 'text',
-            content         TEXT    NOT NULL,
-            created_at      DATETIME DEFAULT (datetime('now')),
-            FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
-        );
-        """
-    )
-
-
 def create_conversation(user_id: int, title: str = "New Chat") -> int | None:
     """Insert a new conversation row and return its id."""
     try:
         with get_connection() as con:
-            _ensure_chat_tables(con)
             cur = con.execute(
                 "INSERT INTO conversations (user_id, title) VALUES (?, ?)",
                 (user_id, title[:80]),
@@ -544,7 +499,6 @@ def save_message(
     """Append a message row; content is always stored as str (JSON-encoded if needed)."""
     try:
         with get_connection() as con:
-            _ensure_chat_tables(con)
             con.execute(
                 """
                 INSERT INTO messages (conversation_id, sender, response_type, content)
@@ -586,7 +540,6 @@ def get_user_conversations(user_id: int) -> list[dict]:
     """Return all conversations for a user, newest first."""
     try:
         with get_connection() as con:
-            _ensure_chat_tables(con)
             rows = con.execute(
                 """
                 SELECT id, title, created_at, updated_at
@@ -606,7 +559,6 @@ def get_conversation_messages(conversation_id: int) -> list[dict]:
     """Return all messages for a conversation in chronological order."""
     try:
         with get_connection() as con:
-            _ensure_chat_tables(con)
             rows = con.execute(
                 """
                 SELECT sender, response_type, content, created_at

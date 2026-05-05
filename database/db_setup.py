@@ -91,6 +91,40 @@ def create_tables(cursor):
         )
     """)
 
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS user_preferences (
+            id      INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL UNIQUE,
+            theme_id TEXT NOT NULL DEFAULT 'theme-dark',
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS conversations (
+            id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id            INTEGER NOT NULL,
+            title              TEXT    NOT NULL DEFAULT 'New Chat',
+            booking_state_json TEXT    NOT NULL DEFAULT '{}',
+            created_at         DATETIME DEFAULT (datetime('now')),
+            updated_at         DATETIME DEFAULT (datetime('now')),
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS messages (
+            id              INTEGER PRIMARY KEY AUTOINCREMENT,
+            conversation_id INTEGER NOT NULL,
+            sender          TEXT    NOT NULL CHECK(sender IN ('user','bot')),
+            response_type   TEXT    NOT NULL DEFAULT 'text',
+            content         TEXT    NOT NULL,
+            created_at      DATETIME DEFAULT (datetime('now')),
+            FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+        )
+    """)
+
 def seed_database(cursor):
     """Reads seed_data.json and populates the database if empty."""
     
