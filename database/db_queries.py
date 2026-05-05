@@ -416,6 +416,55 @@ def fetch_user_by_email(email: str) -> dict | None:
         return None
 
 
+def get_user_bookings(user_id: int) -> list[dict]:
+    """
+    Return all bookings made by the given user, newest first.
+
+    Joins to tour_packages so the response contains a human-readable
+    package_name rather than a raw foreign-key ID.
+    """
+    try:
+        with get_connection() as con:
+            rows = con.execute(
+                """
+                SELECT
+                    tp.package_name,
+                    b.travel_date,
+                    b.pax_count,
+                    b.travel_type,
+                    b.admin_approval_status  AS status,
+                    b.remarks
+                FROM bookings b
+                JOIN tour_packages tp ON tp.id = b.package_id
+                WHERE b.user_id = ?
+                ORDER BY b.id DESC
+                """,
+                (user_id,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+    except sqlite3.Error as e:
+        print(f"[db_queries] get_user_bookings error: {e}")
+        return []
+
+
+def get_user_profile(user_id: int) -> dict | None:
+    """
+    Return public profile fields for the given user.
+    Never exposes the password hash.
+    """
+    try:
+        with get_connection() as con:
+            row = con.execute(
+                "SELECT first_name, last_name, email, created_at "
+                "FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+        return dict(row) if row else None
+    except sqlite3.Error as e:
+        print(f"[db_queries] get_user_profile error: {e}")
+        return None
+
+
 # ---------------------------------------------------------------------------
 # User Preferences helpers
 # ---------------------------------------------------------------------------

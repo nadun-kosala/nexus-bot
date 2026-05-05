@@ -18,8 +18,10 @@ from database.db_queries import (
     get_conversation_messages,
     get_pax_limits,
     get_travel_types,
+    get_user_bookings,
     get_user_conversations,
     get_user_preferences,
+    get_user_profile,
     lookup_learned_fact,
     save_booking,
     save_learned_fact,
@@ -65,14 +67,17 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 INTENTS_PATH = os.path.join(_HERE, "intents.json")
 MODEL_PATH = os.path.join(_HERE, "data.pth")
 
-PACKAGES_TAG = "tour_packages"
-ITINERARY_TAG = "inquire_itinerary"
-LIMITS_TAG = "inquire_limitations"
-COMPANY_TAG = "company_info"
-BOOKING_TAG = "book_package"
+PACKAGES_TAG    = "tour_packages"
+ITINERARY_TAG   = "inquire_itinerary"
+LIMITS_TAG      = "inquire_limitations"
+COMPANY_TAG     = "company_info"
+BOOKING_TAG     = "book_package"
+MY_BOOKINGS_TAG = "my_bookings"
+WHO_AM_I_TAG    = "who_am_i"
 
 ADMIN_DATA_TAGS = frozenset({
-    PACKAGES_TAG, ITINERARY_TAG, LIMITS_TAG, COMPANY_TAG, BOOKING_TAG
+    PACKAGES_TAG, ITINERARY_TAG, LIMITS_TAG, COMPANY_TAG,
+    BOOKING_TAG, MY_BOOKINGS_TAG, WHO_AM_I_TAG,
 })
 
 CONFIDENCE_HIGH = 0.85
@@ -356,6 +361,26 @@ def dispatch_tag(tag: str, sentence: str, booking_state: dict, user_payload: dic
 
         reply, new_state = start_booking_flow(sentence, user_payload)
         return reply, new_state
+
+    if tag == MY_BOOKINGS_TAG:
+        if not user_payload:
+            return _wrap_text("You need to be logged in to view your bookings. Please sign in first!"), booking_state
+        bookings = get_user_bookings(user_payload["user_id"])
+        if not bookings:
+            return _wrap_text("You haven't made any bookings yet! Ask me about our tour packages to get started. 🌴"), booking_state
+        return {
+            "type": "booking_list",
+            "message": "Here are your current bookings:",
+            "data": bookings,
+        }, booking_state
+
+    if tag == WHO_AM_I_TAG:
+        if not user_payload:
+            return _wrap_text("You are currently browsing as a Guest. Please log in to view your profile! 👤"), booking_state
+        profile = get_user_profile(user_payload["user_id"])
+        if not profile:
+            return _wrap_text("I couldn't retrieve your profile. Please try again."), booking_state
+        return {"type": "user_profile", "data": profile}, booking_state
 
     return _wrap_text(get_standard_response(tag, intents_data)), booking_state
 

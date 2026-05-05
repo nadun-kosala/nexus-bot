@@ -597,6 +597,130 @@ function renderCompanyInfo(response) {
   appendBotBubble(card);
 }
 
+/** Render a booking_list dict as a column of user-booking cards. */
+function renderBookingList(response) {
+  const bookings = response.data || [];
+  const container = document.createElement('div');
+  container.className = 'flex flex-col gap-2 max-w-[82%] lg:max-w-[72%] animate-fade-in';
+
+  // Intro label
+  if (response.message) {
+    const label = document.createElement('p');
+    label.className = 'text-gray-400 text-xs font-medium uppercase tracking-wider px-1 mb-1';
+    label.textContent = response.message;
+    container.appendChild(label);
+  }
+
+  bookings.forEach((b, idx) => {
+    // Status badge colours
+    const statusRaw = (b.status || 'pending').toLowerCase();
+    const statusMap = {
+      confirmed: { cls: 'bg-green-500/20 text-green-300 border-green-500/30',  label: '✅ Confirmed' },
+      pending:   { cls: 'bg-amber-500/20  text-amber-300  border-amber-500/30', label: '⏳ Pending'   },
+      cancelled: { cls: 'bg-red-500/20    text-red-300    border-red-500/30',   label: '❌ Cancelled' },
+    };
+    const { cls: statusCls, label: statusLabel } = statusMap[statusRaw] || statusMap.pending;
+
+    const card = document.createElement('div');
+    card.className = [
+      'bg-surface-raised border border-surface-border rounded-2xl px-4 py-3',
+      'hover:-translate-y-0.5 hover:border-brand/40 transition-all duration-200',
+    ].join(' ');
+
+    card.innerHTML = `
+      <!-- Header row: package name + status badge -->
+      <div class="flex items-start justify-between gap-2 mb-2">
+        <span class="text-gray-100 font-bold text-sm leading-snug">${escHtml(b.package_name)}</span>
+        <span class="shrink-0 text-xs font-semibold px-2 py-0.5 rounded-full border ${statusCls}">
+          ${statusLabel}
+        </span>
+      </div>
+      <!-- Detail grid -->
+      <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+        <span class="text-gray-500">📅 Travel Date</span>
+        <span class="text-gray-200">${escHtml(b.travel_date || '—')}</span>
+
+        <span class="text-gray-500">👥 Travellers</span>
+        <span class="text-gray-200">${escHtml(String(b.pax_count || '—'))}</span>
+
+        <span class="text-gray-500">🏷️ Travel Type</span>
+        <span class="text-purple-300 font-medium">${escHtml(b.travel_type || '—')}</span>
+
+        ${b.remarks ? `
+        <span class="text-gray-500">📝 Remarks</span>
+        <span class="text-gray-400 italic col-span-1">${escHtml(b.remarks)}</span>` : ''}
+      </div>`;
+    container.appendChild(card);
+  });
+
+  appendBotBubble(container);
+}
+
+/**
+ * Render a user_profile dict as a sleek ID-card style panel.
+ */
+function renderUserProfile(response) {
+  const d = response.data || {};
+  const fullName  = `${d.first_name || ''} ${d.last_name || ''}`.trim() || 'User';
+  const initial   = fullName.charAt(0).toUpperCase();
+  // Format member-since date
+  const memberSince = d.created_at
+    ? new Date(d.created_at).toLocaleDateString('en-GB', { year: 'numeric', month: 'long', day: 'numeric' })
+    : null;
+
+  const card = document.createElement('div');
+  card.className = 'rounded-2xl rounded-tl-sm overflow-hidden border border-surface-border max-w-[70%] lg:max-w-[60%] animate-fade-in';
+
+  card.innerHTML = `
+    <!-- Gradient header with avatar -->
+    <div class="bg-gradient-to-r from-brand/30 to-purple-600/15 border-b border-surface-border px-5 py-4 flex items-center gap-4">
+      <!-- Avatar circle -->
+      <div class="w-12 h-12 rounded-full bg-brand/30 border-2 border-brand/50
+                  flex items-center justify-center shrink-0 text-brand font-bold text-xl">
+        ${initial}
+      </div>
+      <div>
+        <p class="text-white font-bold text-sm leading-tight">${escHtml(fullName)}</p>
+        <p class="text-brand/70 text-xs mt-0.5">Verified Account</p>
+      </div>
+    </div>
+
+    <!-- Profile fields -->
+    <div class="bg-surface-raised px-5 py-3 space-y-2.5">
+
+      <div class="flex items-center gap-3">
+        <svg class="w-3.5 h-3.5 text-gray-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/>
+        </svg>
+        <span class="text-gray-500 text-xs w-20 shrink-0">Full Name</span>
+        <span class="text-gray-100 text-xs font-medium">${escHtml(fullName)}</span>
+      </div>
+
+      <div class="flex items-center gap-3">
+        <svg class="w-3.5 h-3.5 text-blue-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+        </svg>
+        <span class="text-gray-500 text-xs w-20 shrink-0">Email</span>
+        <a href="mailto:${escHtml(d.email || '')}"
+           class="text-blue-400 hover:text-blue-300 hover:underline transition-colors text-xs">
+          ${escHtml(d.email || '—')}
+        </a>
+      </div>
+
+      ${memberSince ? `
+      <div class="flex items-center gap-3">
+        <svg class="w-3.5 h-3.5 text-gray-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+        </svg>
+        <span class="text-gray-500 text-xs w-20 shrink-0">Member Since</span>
+        <span class="text-gray-300 text-xs">${escHtml(memberSince)}</span>
+      </div>` : ''}
+
+    </div>`;
+
+  appendBotBubble(card);
+}
+
 /** Main dispatcher: inspect response.type and call the right renderer. */
 function renderBotResponse(response) {
   if (!response) return;
@@ -612,6 +736,12 @@ function renderBotResponse(response) {
       break;
     case 'company_info':
       renderCompanyInfo(response);
+      break;
+    case 'booking_list':
+      renderBookingList(response);
+      break;
+    case 'user_profile':
+      renderUserProfile(response);
       break;
     case 'text':
     default:

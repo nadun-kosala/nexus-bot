@@ -50,7 +50,9 @@
         "Hey! Curious about the best places to visit in Sri Lanka?",
         "Hi! Let’s make your Sri Lanka trip unforgettable. What do you need?"
       ],
-      "context": [""]
+      "context": [
+        ""
+      ]
     },
     {
       "tag": "goodbye",
@@ -101,7 +103,9 @@
         "Goodbye! Have an awesome day ahead.",
         "See you soon! 🌍✈️"
       ],
-      "context": [""]
+      "context": [
+        ""
+      ]
     },
     {
       "tag": "thanks",
@@ -144,7 +148,9 @@
         "Always happy to help! 😊",
         "You're welcome! Let’s plan something amazing next!"
       ],
-      "context": [""]
+      "context": [
+        ""
+      ]
     },
     {
       "tag": "tour_packages",
@@ -177,8 +183,12 @@
         "Price of the South Coast package?",
         "How long is the beach retreat?"
       ],
-      "responses": ["Let me fetch that information from our database for you."],
-      "context": [""]
+      "responses": [
+        "Let me fetch that information from our database for you."
+      ],
+      "context": [
+        ""
+      ]
     },
     {
       "tag": "inquire_itinerary",
@@ -199,8 +209,12 @@
         "Can I see the schedule for the South Coast trip?",
         "What is the plan for the trip?"
       ],
-      "responses": ["Let me check the itinerary details for that package."],
-      "context": [""]
+      "responses": [
+        "Let me check the itinerary details for that package."
+      ],
+      "context": [
+        ""
+      ]
     },
     {
       "tag": "inquire_limitations",
@@ -221,7 +235,9 @@
       "responses": [
         "Let me check the travel limitations and group sizes for that package."
       ],
-      "context": [""]
+      "context": [
+        ""
+      ]
     },
     {
       "tag": "company_info",
@@ -244,7 +260,9 @@
       "responses": [
         "Let me pull up our company information and contact details for you."
       ],
-      "context": [""]
+      "context": [
+        ""
+      ]
     },
     {
       "tag": "book_package",
@@ -265,7 +283,47 @@
       "responses": [
         "Excellent! I can help you start the booking process. I will just need to collect a few details from you."
       ],
-      "context": ["book_package_started"]
+      "context": [
+        "book_package_started"
+      ]
+    },
+    {
+      "tag": "my_bookings",
+      "patterns": [
+        "what are my bookings",
+        "show my booked packages",
+        "did I book anything",
+        "my reservations",
+        "show my booking history",
+        "view my bookings",
+        "list my bookings",
+        "check my reservations",
+        "what have I booked",
+        "do I have any bookings",
+        "show my tours"
+      ],
+      "responses": [
+        "Let me pull up your booking history!"
+      ]
+    },
+    {
+      "tag": "who_am_i",
+      "patterns": [
+        "who am i",
+        "what is my name",
+        "what is my email",
+        "show my profile",
+        "my account details",
+        "authenticate user name",
+        "what are my details",
+        "show my account",
+        "my profile",
+        "tell me about me",
+        "what account am i logged in as"
+      ],
+      "responses": [
+        "Here are your account details!"
+      ]
     },
     {
       "tag": "invalid_input",
