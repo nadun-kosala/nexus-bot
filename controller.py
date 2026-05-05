@@ -335,8 +335,8 @@ def run_model(sentence: str) -> tuple[str, float]:
 def dispatch_tag(tag: str, sentence: str, booking_state: dict, user_payload: dict | None) -> tuple[dict | None, dict]:
     if tag == PACKAGES_TAG:
         reply, _ = handle_inquire_packages(sentence)
-        # reply is a plain string from the handler — pass through as text
-        return _wrap_text(reply) if isinstance(reply, str) else reply, booking_state
+        # reply may be a rich dict (package_list) or a plain string fallback
+        return (reply if isinstance(reply, dict) else _wrap_text(reply)), booking_state
 
     if tag == ITINERARY_TAG:
         return _wrap_text(handle_inquire_itinerary(sentence)), booking_state
@@ -345,9 +345,10 @@ def dispatch_tag(tag: str, sentence: str, booking_state: dict, user_payload: dic
         return _wrap_text(handle_inquire_limitations(sentence)), booking_state
 
     if tag == COMPANY_TAG:
-        # fetch_company_info returns a str; wrap it so JS can render it as text
+        # fetch_company_info returns a structured dict; pass it through directly.
+        # Fall back to _wrap_text only if a plain string is returned.
         raw = fetch_company_info(sentence)
-        return _wrap_text(raw), booking_state
+        return (raw if isinstance(raw, dict) else _wrap_text(raw)), booking_state
 
     if tag == BOOKING_TAG:
         if not user_payload:

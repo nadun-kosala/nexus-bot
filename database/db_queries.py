@@ -24,8 +24,8 @@ def all_package_names() -> list[str]:
         return []
 
 
-def fetch_tour_packages() -> str:
-    """Return a formatted bullet list of all packages with category and price."""
+def fetch_tour_packages() -> dict:
+    """Return a structured dict of all packages for rich UI rendering."""
     try:
         with get_connection() as con:
             rows = con.execute(
@@ -33,19 +33,23 @@ def fetch_tour_packages() -> str:
                 "FROM tour_packages ORDER BY category"
             ).fetchall()
         if not rows:
-            return "I'm sorry, there are no tour packages available at the moment."
-        lines = ["Here are our available Sri Lanka tour packages:\n"]
-        for r in rows:
-            lines.append(
-                f"  • {r['package_name']}  [{r['category']}]"
-                f" — {r['duration']} | LKR {r['price_per_person']:,.2f}/person"
-            )
-        lines.append(
-            "\nAsk me for details, itinerary, pricing, or group limitations for any package!"
-        )
-        return "\n".join(lines)
+            return {"type": "text", "message": "I'm sorry, there are no tour packages available at the moment."}
+        packages = [
+            {
+                "name": r["package_name"],
+                "category": r["category"],
+                "duration": r["duration"],
+                "price": f"{r['price_per_person']:,.2f}",
+            }
+            for r in rows
+        ]
+        return {
+            "type": "package_list",
+            "message": "Here are our available Sri Lanka tour packages:",
+            "data": packages,
+        }
     except sqlite3.Error as e:
-        return f"I had trouble fetching tour packages ({e}). Please try again."
+        return {"type": "text", "message": f"I had trouble fetching tour packages ({e}). Please try again."}
 
 
 def fetch_package_detail(name: str, user_input: str) -> str:
@@ -200,22 +204,13 @@ def fetch_limitations_for_package(package_name: str) -> str:
         return f"I had trouble fetching limitation details ({e}). Please try again."
 
 
-def fetch_company_info(user_input: str) -> str:
+def fetch_company_info(user_input: str) -> dict:
     """
-    Return relevant company information from company_context.
+    Return structured company information from company_context for rich UI rendering.
 
-    Detects whether the user wants contact details, certifications,
-    or a general overview and tailors the response accordingly.
+    Always returns the full structured dict so the frontend can choose
+    which sections to highlight based on user intent if needed.
     """
-    il = user_input.lower()
-    wants_contact = any(k in il for k in [
-        "contact", "phone", "whatsapp", "email", "reach",
-        "call", "facebook", "social", "message",
-    ])
-    wants_cert = any(k in il for k in [
-        "certif", "award", "accredit", "license", "registered",
-    ])
-
     try:
         with get_connection() as con:
             row = con.execute(
@@ -225,40 +220,43 @@ def fetch_company_info(user_input: str) -> str:
             ).fetchone()
 
         if not row:
-            return (
-                "I don't have company information loaded yet. "
-                "Please contact us directly for assistance."
-            )
+            return {
+                "type": "text",
+                "message": (
+                    "I don't have company information loaded yet. "
+                    "Please contact us directly for assistance."
+                ),
+            }
 
-        name = row["company_name"]
-        desc = row["company_description"]
-        certs = row["certifications"] or "N/A"
-        fb = row["facebook_link"] or "N/A"
-        wa = row["whatsapp_number"] or "N/A"
-        mail = row["email"] or "N/A"
+        name  = row["company_name"]  or "Werdora Travel Escapes"
+        desc  = row["company_description"] or ""
+        certs_raw = row["certifications"] or ""
+        fb    = row["facebook_link"]   or None
+        wa    = row["whatsapp_number"] or None
+        mail  = row["email"]           or None
 
-        if wants_contact:
-            return (
-                f"You can reach **{name}** through:\n"
-                f"  • WhatsApp : {wa}\n"
-                f"  • Email    : {mail}\n"
-                f"  • Facebook : {fb}"
-            )
+        # Split a comma/newline separated certifications string into a list
+        certifications = [
+            c.strip() for c in certs_raw.replace("\n", ",").split(",") if c.strip()
+        ] if certs_raw else []
 
-        if wants_cert:
-            return f"**{name}** holds the following certifications:\n  {certs}"
+        contact = {}
+        if wa:   contact["WhatsApp"] = wa
+        if mail: contact["Email"]    = mail
+        if fb:   contact["Facebook"] = fb
 
-        return (
-            f"━━━ About {name} ━━━\n"
-            f"{desc}\n\n"
-            f"  Certifications : {certs}\n"
-            f"  WhatsApp       : {wa}\n"
-            f"  Email          : {mail}\n"
-            f"  Facebook       : {fb}"
-        )
+        return {
+            "type": "company_info",
+            "data": {
+                "title":          name,
+                "description":    desc,
+                "certifications": certifications,
+                "contact":        contact,
+            },
+        }
 
     except sqlite3.Error as e:
-        return f"I had trouble fetching company information ({e}). Please try again."
+        return {"type": "text", "message": f"I had trouble fetching company information ({e}). Please try again."}
 
 
 def get_travel_types(package_name: str) -> list[str]:

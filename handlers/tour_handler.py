@@ -79,11 +79,12 @@ def handle_inquire_limitations(user_input: str) -> str:
     return fetch_limitations_for_package(matched)
 
 
-def handle_inquire_packages(user_input: str) -> tuple[str, bool]:
+def handle_inquire_packages(user_input: str) -> tuple[dict | str, bool]:
     """
     Route a tour-package query to the correct fetch function.
 
-    Returns (response_text, should_learn).
+    Returns (response, should_learn).
+    response may be a rich dict (package_list) or a plain string.
     should_learn is always False — package data is admin-managed.
     """
     il = user_input.lower()

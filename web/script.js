@@ -414,6 +414,189 @@ function escHtml(str) {
   return String(str ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
 
+// ── Category badge colour map ────────────────────────────────
+const CATEGORY_COLOURS = {
+  'Adventure':         'bg-orange-500/20 text-orange-300 border-orange-500/30',
+  'Adventure/Cultural':'bg-amber-500/20  text-amber-300  border-amber-500/30',
+  'Cultural':          'bg-purple-500/20 text-purple-300 border-purple-500/30',
+  'Beach':             'bg-cyan-500/20   text-cyan-300   border-cyan-500/30',
+  'Wildlife':          'bg-green-500/20  text-green-300  border-green-500/30',
+  'Safari':            'bg-yellow-500/20 text-yellow-300 border-yellow-500/30',
+  'Hill Country':      'bg-emerald-500/20 text-emerald-300 border-emerald-500/30',
+};
+function categoryBadgeClass(cat) {
+  if (!cat) return 'bg-gray-600/30 text-gray-400 border-gray-500/30';
+  for (const [key, cls] of Object.entries(CATEGORY_COLOURS)) {
+    if (cat.toLowerCase().includes(key.toLowerCase())) return cls;
+  }
+  return 'bg-blue-500/20 text-blue-300 border-blue-500/30';
+}
+
+/**
+ * Render a package_list dict as a column of rich package cards.
+ * Each card has a category badge, duration, price, and a subtle hover lift.
+ */
+function renderPackageList(response) {
+  const packages = response.data || [];
+  const container = document.createElement('div');
+  container.className = 'flex flex-col gap-2 max-w-[82%] lg:max-w-[72%] animate-fade-in';
+
+  // Intro label
+  if (response.message) {
+    const label = document.createElement('p');
+    label.className = 'text-gray-400 text-xs font-medium uppercase tracking-wider px-1 mb-1';
+    label.textContent = response.message;
+    container.appendChild(label);
+  }
+
+  if (packages.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'text-gray-500 text-sm px-2';
+    empty.textContent = 'No packages available at the moment.';
+    container.appendChild(empty);
+  }
+
+  packages.forEach(pkg => {
+    const badgeCls = categoryBadgeClass(pkg.category);
+    const card = document.createElement('div');
+    card.className = [
+      'group relative bg-surface-raised border border-surface-border',
+      'rounded-2xl px-4 py-3 flex flex-col gap-1.5',
+      'hover:-translate-y-0.5 hover:border-brand/40 hover:shadow-lg hover:shadow-brand/5',
+      'transition-all duration-200 cursor-default',
+    ].join(' ');
+
+    card.innerHTML = `
+      <!-- Package name -->
+      <div class="flex items-start justify-between gap-2">
+        <span class="text-gray-100 font-semibold text-sm leading-snug">${escHtml(pkg.name)}</span>
+        <span class="shrink-0 text-xs font-medium px-2 py-0.5 rounded-full border ${badgeCls}">
+          ${escHtml(pkg.category)}
+        </span>
+      </div>
+      <!-- Duration & price row -->
+      <div class="flex items-center gap-3 text-xs">
+        <!-- Clock icon -->
+        <span class="flex items-center gap-1 text-gray-400">
+          <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>
+          </svg>
+          ${escHtml(pkg.duration)}
+        </span>
+        <!-- Price tag icon -->
+        <span class="flex items-center gap-1 text-brand font-semibold">
+          <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/>
+            <line x1="7" y1="7" x2="7.01" y2="7"/>
+          </svg>
+          LKR ${escHtml(pkg.price)}<span class="text-gray-500 font-normal">/person</span>
+        </span>
+      </div>`;
+    container.appendChild(card);
+  });
+
+  // Footer hint
+  const hint = document.createElement('p');
+  hint.className = 'text-gray-500 text-xs px-1 mt-1';
+  hint.textContent = '💡 Ask me for details, itinerary, or to book any of these packages!';
+  container.appendChild(hint);
+
+  appendBotBubble(container);
+}
+
+/**
+ * Render a company_info dict as a premium, multi-section card.
+ * Includes description, certification badge pills, and a contact list with icons.
+ */
+function renderCompanyInfo(response) {
+  const d = response.data || {};
+  const certs   = Array.isArray(d.certifications) ? d.certifications : [];
+  const contact = d.contact || {};
+
+  // Build certification badges HTML
+  const certBadges = certs.length
+    ? certs.map(c =>
+        `<span class="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1
+                      bg-amber-500/15 text-amber-300 border border-amber-500/25 rounded-full">
+          <svg class="w-3 h-3 shrink-0" fill="currentColor" viewBox="0 0 20 20">
+            <path fill-rule="evenodd" d="M6.267 3.455a3.066 3.066 0 001.745-.723 3.066 3.066 0 013.976 0 3.066 3.066 0 001.745.723 3.066 3.066 0 012.812 2.812c.051.643.304 1.254.723 1.745a3.066 3.066 0 010 3.976 3.066 3.066 0 00-.723 1.745 3.066 3.066 0 01-2.812 2.812 3.066 3.066 0 00-1.745.723 3.066 3.066 0 01-3.976 0 3.066 3.066 0 00-1.745-.723 3.066 3.066 0 01-2.812-2.812 3.066 3.066 0 00-.723-1.745 3.066 3.066 0 010-3.976 3.066 3.066 0 00.723-1.745 3.066 3.066 0 012.812-2.812zm7.44 5.252a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd"/>
+          </svg>
+          ${escHtml(c)}
+        </span>`
+      ).join('')
+    : '<span class="text-gray-500 text-xs">N/A</span>';
+
+  // Build contact rows HTML
+  const CONTACT_ICONS = {
+    'WhatsApp': `<svg class="w-3.5 h-3.5 text-green-400 shrink-0" fill="currentColor" viewBox="0 0 24 24">
+      <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/>
+    </svg>`,
+    'Email': `<svg class="w-3.5 h-3.5 text-blue-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+      <path d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+    </svg>`,
+    'Facebook': `<svg class="w-3.5 h-3.5 text-indigo-400 shrink-0" fill="currentColor" viewBox="0 0 24 24">
+      <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/>
+    </svg>`,
+  };
+
+  const contactRows = Object.entries(contact).map(([label, value]) => {
+    const icon  = CONTACT_ICONS[label] || '';
+    const isEmail = label === 'Email';
+    const isFb    = label === 'Facebook';
+    const href    = isEmail ? `mailto:${value}` : isFb ? `https://${value.replace(/^https?:\/\//, '')}` : null;
+    const valueHtml = href
+      ? `<a href="${escHtml(href)}" target="_blank" rel="noopener"
+              class="text-blue-400 hover:text-blue-300 hover:underline transition-colors">
+           ${escHtml(value)}
+         </a>`
+      : `<span class="text-gray-200">${escHtml(value)}</span>`;
+    return `<div class="flex items-center gap-2">
+      ${icon}
+      <span class="text-gray-500 text-xs w-16 shrink-0">${escHtml(label)}</span>
+      <span class="text-xs">${valueHtml}</span>
+    </div>`;
+  }).join('');
+
+  const card = document.createElement('div');
+  card.className = 'rounded-2xl rounded-tl-sm overflow-hidden border border-surface-border max-w-[80%] lg:max-w-[70%] animate-fade-in';
+
+  card.innerHTML = `
+    <!-- Header -->
+    <div class="bg-gradient-to-r from-brand/25 to-purple-500/10 border-b border-surface-border px-4 py-3 flex items-center gap-3">
+      <div class="w-8 h-8 rounded-full bg-brand/20 border border-brand/40 flex items-center justify-center shrink-0">
+        <svg class="w-4 h-4 text-brand" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/>
+        </svg>
+      </div>
+      <div>
+        <p class="text-white font-bold text-sm leading-tight">${escHtml(d.title)}</p>
+        <p class="text-brand/70 text-xs">Official Company Profile</p>
+      </div>
+    </div>
+
+    <!-- Description -->
+    ${ d.description ? `
+    <div class="bg-surface-raised px-4 py-3 border-b border-surface-border">
+      <p class="text-gray-300 text-xs leading-relaxed">${escHtml(d.description)}</p>
+    </div>` : '' }
+
+    <!-- Certifications -->
+    ${ certs.length ? `
+    <div class="bg-surface-raised px-4 py-3 border-b border-surface-border">
+      <p class="text-gray-500 text-xs uppercase tracking-wider font-medium mb-2">🏆 Awards &amp; Certifications</p>
+      <div class="flex flex-wrap gap-1.5">${certBadges}</div>
+    </div>` : '' }
+
+    <!-- Contact -->
+    ${ Object.keys(contact).length ? `
+    <div class="bg-surface px-4 py-3">
+      <p class="text-gray-500 text-xs uppercase tracking-wider font-medium mb-2.5">📞 Contact Us</p>
+      <div class="flex flex-col gap-2">${contactRows}</div>
+    </div>` : '' }`;
+
+  appendBotBubble(card);
+}
+
 /** Main dispatcher: inspect response.type and call the right renderer. */
 function renderBotResponse(response) {
   if (!response) return;
@@ -423,6 +606,12 @@ function renderBotResponse(response) {
   switch (response.type) {
     case 'booking_summary':
       renderBookingSummary(response);
+      break;
+    case 'package_list':
+      renderPackageList(response);
+      break;
+    case 'company_info':
+      renderCompanyInfo(response);
       break;
     case 'text':
     default:
