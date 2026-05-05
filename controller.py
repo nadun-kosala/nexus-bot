@@ -22,6 +22,7 @@ from database.db_queries import (
     get_user_conversations,
     get_user_preferences,
     get_user_profile,
+    is_duplicate_booking,
     lookup_learned_fact,
     save_booking,
     save_learned_fact,
@@ -44,7 +45,7 @@ from handlers.tour_handler import (
 )
 
 from handlers.auth_handler import get_current_user, login_user, register_user
-from utils.validator import is_valid_input
+from utils.validator import is_valid_input, validate_booking_date
 
 for _res in ("punkt", "wordnet", "omw-1.4", "punkt_tab"):
     try:
@@ -218,8 +219,23 @@ def handle_booking_step(state: dict, user_input: str) -> tuple[str, dict]:
         data["phone_number"] = "" if il.lower() == "skip" else il
 
     elif step == "travel_date":
-        if not _DATE_RE.match(il):
-            return ("Please use the format YYYY-MM-DD (e.g. 2025-08-15).", state)
+        # Validate the date format and ensure it's not in the past
+        is_valid, error_msg = validate_booking_date(il)
+        if not is_valid:
+            return _wrap_text(error_msg), state
+
+        # Check for duplicate bookings
+        user_id = data.get("user_id")
+        package_name = data.get("package_name")
+        if user_id and package_name and is_duplicate_booking(user_id, package_name, il):
+            return (
+                _wrap_text(
+                    "You have already booked this package for this specific date. "
+                    "Please choose a different date or package."
+                ),
+                state,
+            )
+
         data["travel_date"] = il
 
     elif step == "pax_count":
@@ -408,8 +424,17 @@ def get_bot_response(raw: str, token: str | None = None) -> dict:
     # ------------------------------------------------------------------
     # Input validation gate — must come before model inference AND before
     # the self-learning threshold check so gibberish never pollutes the DB.
+    #
+    # EXCEPTION: If booking_state is active and waiting for a date input,
+    # bypass the alphabetic character check to allow dates like "2025-11-05".
     # ------------------------------------------------------------------
-    if not is_valid_input(raw):
+    is_booking_date_step = (
+        booking_state.get("active")
+        and not booking_state.get("awaiting_package")
+        and booking_state.get("current_step") == "travel_date" or booking_state.get("current_step") == "pax_count"
+    )
+
+    if not is_booking_date_step and not is_valid_input(raw):
         _invalid_intent = next(
             (i for i in intents_data["intents"] if i["tag"] == "invalid_input"), None
         )

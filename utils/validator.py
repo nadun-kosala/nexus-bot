@@ -12,6 +12,7 @@ conservative so that real travel questions with numbers / symbols
 from __future__ import annotations
 
 import re
+from datetime import datetime
 
 # ---------------------------------------------------------------------------
 # Tuneable thresholds
@@ -121,3 +122,46 @@ def is_valid_input(text: str) -> bool:
             return False
 
     return True
+
+
+# ---------------------------------------------------------------------------
+# Booking-specific validators
+# ---------------------------------------------------------------------------
+
+def validate_booking_date(date_text: str) -> tuple[bool, str | None]:
+    """
+    Validate a date string for booking context.
+
+    Checks:
+    1. Format must be YYYY-MM-DD
+    2. Date must be today or in the future (not in the past)
+
+    Returns:
+        (is_valid, error_message)
+        - (True, None) if the date is valid
+        - (False, error_msg) if invalid
+
+    Example:
+        >>> is_valid, msg = validate_booking_date("2025-11-05")
+        >>> if not is_valid:
+        ...     print(msg)  # "The date provided is in the past. Please provide a valid future date."
+    """
+    date_text = date_text.strip()
+    date_pattern = re.compile(r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$")
+
+    # Check format
+    if not date_pattern.match(date_text):
+        return (False, "The date format is invalid. Please use YYYY-MM-DD (e.g. 2025-11-05).")
+
+    try:
+        provided_date = datetime.strptime(date_text, "%Y-%m-%d").date()
+        today = datetime.now().date()
+
+        if provided_date < today:
+            return (False, "The date provided is in the past. Please provide a valid future date.")
+
+        return (True, None)
+
+    except ValueError:
+        # Shouldn't reach here given the regex, but defensive programming
+        return (False, "The date format is invalid. Please use YYYY-MM-DD (e.g. 2025-11-05).")

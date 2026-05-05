@@ -299,6 +299,50 @@ def get_pax_limits(package_name: str, travel_type: str) -> tuple[int, int | None
         return 1, None
 
 
+
+
+def is_duplicate_booking(user_id: int, package_name: str, travel_date: str) -> bool:
+    """
+    Check if a user has already booked the same package on the same date.
+
+    Args:
+        user_id: The ID of the user making the booking
+        package_name: The name of the tour package
+        travel_date: The travel date in YYYY-MM-DD format
+
+    Returns:
+        True if a duplicate booking exists, False otherwise
+    """
+    try:
+        with get_connection() as con:
+            # Get the package ID first
+            pkg_row = con.execute(
+                "SELECT id FROM tour_packages WHERE package_name = ?",
+                (package_name,)
+            ).fetchone()
+
+            if not pkg_row:
+                # Package doesn't exist, so no duplicates
+                return False
+
+            package_id = pkg_row["id"]
+
+            # Check if a booking already exists with this user, package, and date
+            duplicate = con.execute(
+                """
+                SELECT COUNT(*) as count FROM bookings
+                WHERE user_id = ? AND package_id = ? AND travel_date = ?
+                """,
+                (user_id, package_id, travel_date)
+            ).fetchone()
+
+            return duplicate["count"] > 0 if duplicate else False
+
+    except sqlite3.Error as e:
+        print(f"[db_queries] is_duplicate_booking error: {e}")
+        return False
+
+
 def save_booking(data: dict) -> bool:
     """
     Insert a confirmed booking into the bookings table with status 'pending'.
