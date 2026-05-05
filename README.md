@@ -68,9 +68,15 @@ Training notes:
 ## Run the bot
 
 - Preferred entrypoint:
-
+ 
+Without UI:
 ```bash
 python main.py
+```
+
+With UI:
+```bash
+python controller.py
 ```
 
 - Alternatively (similar features):
