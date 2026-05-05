@@ -38,9 +38,17 @@
         "Ayubowan"
       ],
       "responses": [
-        "Hello! I am Nexus, your Travel assistant. How can I help you explore Sri Lanka today?",
-        "Good to see you! Are you looking for a tour package or company information?",
-        "Hi there! How can I help you plan your trip?"
+        "Hello! I'm Nexus, your travel assistant. How can I help you explore Sri Lanka today?",
+        "Hi there! Ready to plan your next adventure in Sri Lanka?",
+        "Hey! Looking for travel ideas or tour packages?",
+        "Ayubowan! Welcome 😊 How can I assist you with your trip today?",
+        "Good to see you! Are you planning a trip or just exploring options?",
+        "Hello! Need help discovering beautiful places in Sri Lanka?",
+        "Hi again! How can I assist with your travel plans today?",
+        "Good day! Tell me what kind of experience you're looking for.",
+        "Hello! Whether it's a short trip or a full tour, I’ve got you covered.",
+        "Hey! Curious about the best places to visit in Sri Lanka?",
+        "Hi! Let’s make your Sri Lanka trip unforgettable. What do you need?"
       ],
       "context": [""]
     },
@@ -72,9 +80,26 @@
         "see you later bot"
       ],
       "responses": [
-        "See you! Have a safe journey.",
-        "Have a nice day! Come back when you are ready to book.",
-        "Bye! We hope to see you in Sri Lanka soon."
+        "Goodbye! Have a safe and wonderful journey 😊",
+        "See you later! Feel free to come back anytime.",
+        "Bye! Hope to help you plan your Sri Lanka trip soon.",
+        "Take care! Let me know whenever you're ready to travel.",
+        "Farewell! Wishing you amazing travel experiences ahead.",
+        "Bye for now! I'm here whenever you need travel advice.",
+        "See you soon! Safe travels and happy adventures.",
+        "Goodbye! Don’t forget to explore Sri Lanka with us 🇱🇰",
+        "Take care! Looking forward to helping you again.",
+        "Bye! Have a great day and happy planning!",
+        "See you! Let me know when you're ready to book your trip.",
+        "Catch you later! Safe travels 😊",
+        "Goodbye! Hope your journey is full of great memories.",
+        "Bye! Come back anytime for more travel ideas.",
+        "See you again! Wishing you smooth and safe travels.",
+        "Take care! I’ll be here when you need me.",
+        "Bye for now! 😊",
+        "Later! Don’t hesitate to reach out again.",
+        "Goodbye! Have an awesome day ahead.",
+        "See you soon! 🌍✈️"
       ],
       "context": [""]
     },
@@ -106,10 +131,18 @@
         "Alright, thanks a lot"
       ],
       "responses": [
-        "Happy to help!",
-        "Any time! Let me know if you need anything else.",
-        "My pleasure. Do you have any other questions about our tours?",
-        "No problem at all!"
+        "You're welcome! 😊 Let me know if you need anything else.",
+        "Anytime! I'm here whenever you need assistance.",
+        "My pleasure! Ready to explore more of Sri Lanka?",
+        "Glad I could help! Just ask if you need anything else.",
+        "No problem at all! 😊",
+        "You're always welcome! Want help with anything else?",
+        "Happy to assist! Let me know if you have more questions.",
+        "Anytime! Safe travels and happy planning!",
+        "Glad that helped! Feel free to ask more.",
+        "No worries! I'm here to help anytime.",
+        "Always happy to help! 😊",
+        "You're welcome! Let’s plan something amazing next!"
       ],
       "context": [""]
     },
@@ -233,6 +266,21 @@
         "Excellent! I can help you start the booking process. I will just need to collect a few details from you."
       ],
       "context": ["book_package_started"]
+    },
+    {
+      "tag": "invalid_input",
+      "patterns": [],
+      "responses": [
+        "I'm sorry, I didn't understand that. Please provide a valid input or question.",
+        "That input seems invalid. Could you please rephrase in plain words?",
+        "Hmm, I didn’t quite catch that. Can you try saying it differently?",
+        "I’m not sure I understand. Could you explain that in another way?",
+        "Sorry, that doesn’t look like something I can process. Try asking in a different way.",
+        "I didn’t get that. Can you provide more details or clarify?",
+        "Oops! That input confused me. Mind rephrasing it?",
+        "That doesn’t seem clear to me. Could you try again?",
+        "I’m having trouble understanding that. Can you make it simpler?"
+      ]
     }
   ]
 }

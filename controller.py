@@ -42,6 +42,7 @@ from handlers.tour_handler import (
 )
 
 from handlers.auth_handler import get_current_user, login_user, register_user
+from utils.validator import is_valid_input
 
 for _res in ("punkt", "wordnet", "omw-1.4", "punkt_tab"):
     try:
@@ -377,6 +378,19 @@ def get_bot_response(raw: str, token: str | None = None) -> dict:
 
     if raw.lower() in {"quit", "exit"}:
         return _wrap_text("Goodbye! Hope to see you again soon. 🌴")
+
+    # ------------------------------------------------------------------
+    # Input validation gate — must come before model inference AND before
+    # the self-learning threshold check so gibberish never pollutes the DB.
+    # ------------------------------------------------------------------
+    if not is_valid_input(raw):
+        _invalid_intent = next(
+            (i for i in intents_data["intents"] if i["tag"] == "invalid_input"), None
+        )
+        if _invalid_intent and _invalid_intent.get("responses"):
+            import random
+            return _wrap_text(random.choice(_invalid_intent["responses"]))
+        return _wrap_text("I'm sorry, that input seems invalid. Please try again with a valid question.")
 
     user_payload = None
     if token:
