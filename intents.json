@@ -304,16 +304,31 @@
     {
       "tag": "tourism_inquiry",
       "patterns": [
-        "Tell me about Sigiriya", 
-        "Information about Ella", 
-        "What can you tell me about Kandy?", 
-        "Is Galle good for travel?", 
-        "Tell me about a place",
-        "Attractive places in Sri Lanka"
+        "Tell me about Sigiriya",
+        "Information about Ella",
+        "What can you tell me about Kandy?",
+        "Is Galle Fort good for travel?",
+        "Tell me about Yala National Park",
+        "What is special about Nuwara Eliya?",
+        "Should I visit Mirissa?",
+        "Tell me about Anuradhapura",
+        "Information on Polonnaruwa",
+        "Is Arugam Bay good for surfing?",
+        "Tell me about Horton Plains",
+        "What is Dambulla Cave Temple?",
+        "Attractive places in Sri Lanka",
+        "Best travel destinations in Sri Lanka",
+        "Places to visit in Sri Lanka",
+        "Recommend tourist places in Sri Lanka",
+        "Give me nature places in Sri Lanka",
+        "Show me historical places in Sri Lanka",
+        "What are beach destinations in Sri Lanka?",
+        "Tell me a place to visit in Sri Lanka"
       ],
       "responses": [
         "I am looking up details for you...",
-        "Sri Lanka is a paradise! Let me find some specific details."
+        "Sri Lanka is a paradise! Let me find some specific details.",
+        "Let me show you some beautiful destinations in Sri Lanka."
       ]
     },
     {
