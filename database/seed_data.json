@@ -9,11 +9,183 @@
   },
   "tour_packages": [
     {
-      "package_name": "Sigiriya Cultural Explorer",
+      "package_name": "Sigiriya & Dambulla Cultural Triangle",
       "duration": "2 days / 1 night",
-      "price_per_person": 150.0,
-      "brief_description": "Explore the ancient rock fortress and surrounding cultural triangle.",
-      "category": "Adventure/Cultural",
+      "price_per_person": 45000,
+      "brief_description": "Explore Sigiriya Lion Rock, Dambulla Cave Temple, and ancient Sri Lankan heritage sites.",
+      "category": "Cultural / Historical",
+      "limitations": [
+        {
+          "min_person_count": 2,
+          "max_person_count": 2,
+          "travel_type": "couple"
+        },
+        {
+          "min_person_count": 3,
+          "max_person_count": 10,
+          "travel_type": "group"
+        },
+        {
+          "min_person_count": 3,
+          "max_person_count": 6,
+          "travel_type": "family"
+        }
+      ],
+      "itineraries": [
+        {
+          "travel_type": "couple",
+          "itinerary_details": "Private AC vehicle with driver-guide. Day 1: Dambulla Cave Temple visit + spice garden. Day 2: Sigiriya Rock Fortress climb and village safari experience."
+        },
+        {
+          "travel_type": "group",
+          "itinerary_details": "Luxury mini-coach transport. Shared guided tour of Sigiriya, Dambulla, and cultural village lunch experience."
+        },
+        {
+          "travel_type": "family",
+          "itinerary_details": "Family-friendly SUV transport. Leisure-paced itinerary with elephant village visit, Sigiriya museum, and safe climbing options."
+        }
+      ]
+    },
+    {
+      "package_name": "Kandy Cultural & Hill Country Experience",
+      "duration": "3 days / 2 nights",
+      "price_per_person": 52000,
+      "brief_description": "Discover Kandy city, Temple of the Tooth, tea plantations, and scenic hill country.",
+      "category": "Cultural / Nature",
+      "limitations": [
+        {
+          "min_person_count": 2,
+          "max_person_count": 2,
+          "travel_type": "couple"
+        },
+        {
+          "min_person_count": 3,
+          "max_person_count": 15,
+          "travel_type": "group"
+        },
+        {
+          "min_person_count": 3,
+          "max_person_count": 6,
+          "travel_type": "family"
+        }
+      ],
+      "itineraries": [
+        {
+          "travel_type": "couple",
+          "itinerary_details": "Private car tour. Temple of the Sacred Tooth Relic, Kandy Lake walk, and romantic tea estate visit in Nuwara Eliya."
+        },
+        {
+          "travel_type": "group",
+          "itinerary_details": "Air-conditioned bus tour with guided city exploration and tea factory visit."
+        },
+        {
+          "travel_type": "family",
+          "itinerary_details": "Family SUV tour including Peradeniya Botanical Garden, cultural dance show, and lake picnic."
+        }
+      ]
+    },
+    {
+      "package_name": "Ella & Nine Arch Bridge Adventure",
+      "duration": "2 days / 1 night",
+      "price_per_person": 48000,
+      "brief_description": "A scenic hill country escape featuring waterfalls, hiking trails, and the iconic Nine Arch Bridge.",
+      "category": "Adventure / Nature",
+      "limitations": [
+        {
+          "min_person_count": 2,
+          "max_person_count": 2,
+          "travel_type": "couple"
+        },
+        {
+          "min_person_count": 3,
+          "max_person_count": 8,
+          "travel_type": "group"
+        }
+      ],
+      "itineraries": [
+        {
+          "travel_type": "couple",
+          "itinerary_details": "Private chauffeur-driven ride to Ella. Little Adam’s Peak hike, Nine Arch Bridge sunset visit, romantic waterfall stop."
+        },
+        {
+          "travel_type": "group",
+          "itinerary_details": "Shared transport with guided trekking experience and group photo stops at scenic viewpoints."
+        }
+      ]
+    },
+    {
+      "package_name": "South Coast Beach Escape – Mirissa & Galle",
+      "duration": "4 days / 3 nights",
+      "price_per_person": 75000,
+      "brief_description": "Relax on golden beaches, explore Galle Fort, and enjoy whale watching in Mirissa.",
+      "category": "Beach / Romantic",
+      "limitations": [
+        {
+          "min_person_count": 2,
+          "max_person_count": 2,
+          "travel_type": "couple"
+        },
+        {
+          "min_person_count": 3,
+          "max_person_count": 6,
+          "travel_type": "family"
+        }
+      ],
+      "itineraries": [
+        {
+          "travel_type": "couple",
+          "itinerary_details": "Luxury seaside resort stay, private sunset cruise, whale watching tour, and Galle Fort romantic walk."
+        },
+        {
+          "travel_type": "family",
+          "itinerary_details": "Beach resort stay with safe swimming zones, turtle hatchery visit, and Galle Fort cultural tour."
+        }
+      ]
+    },
+    {
+      "package_name": "Yala Wildlife Safari Experience",
+      "duration": "2 days / 1 night",
+      "price_per_person": 60000,
+      "brief_description": "Experience Sri Lanka’s most famous national park with leopards, elephants, and exotic wildlife.",
+      "category": "Wildlife / Adventure",
+      "limitations": [
+        {
+          "min_person_count": 2,
+          "max_person_count": 2,
+          "travel_type": "couple"
+        },
+        {
+          "min_person_count": 3,
+          "max_person_count": 10,
+          "travel_type": "group"
+        },
+        {
+          "min_person_count": 3,
+          "max_person_count": 6,
+          "travel_type": "family"
+        }
+      ],
+      "itineraries": [
+        {
+          "travel_type": "couple",
+          "itinerary_details": "Private jeep safari with luxury lodge stay. Morning and evening game drives included."
+        },
+        {
+          "travel_type": "group",
+          "itinerary_details": "Shared safari jeeps, budget eco-lodge accommodation, and guided wildlife tracking."
+        },
+        {
+          "travel_type": "family",
+          "itinerary_details": "Family safari jeep, child-friendly nature explanations, and safe wildlife viewing schedule."
+        }
+      ]
+    },
+    {
+      "package_name": "Nuwara Eliya Tea Country Retreat",
+      "duration": "3 days / 2 nights",
+      "price_per_person": 58000,
+      "brief_description": "Explore Sri Lanka’s little England with tea plantations, cool climate, and scenic landscapes.",
+      "category": "Nature / Relaxation",
       "limitations": [
         {
           "min_person_count": 2,
@@ -29,31 +201,40 @@
       "itineraries": [
         {
           "travel_type": "couple",
-          "itinerary_details": "Vehicle: BYD Atto Modern EV with private driver-guide.\nMorning (7:00 AM): Departure from Kandy.\nStop 1: Matale Hindu Temple - short visit.\nStop 2: Spice Garden.\nMain Event: Climb the 200m high Sigiriya Rock Fortress."
+          "itinerary_details": "Luxury hill-country hotel stay, Gregory Lake boat ride, tea estate romantic walk."
         },
         {
           "travel_type": "group",
-          "itinerary_details": "Vehicle: Luxury 15-seater AC Minibus.\nLogistics: Group departure from Kandy at 6:30 AM. Buffet lunch included at Sigiriya base before the climb."
+          "itinerary_details": "Shared transport, tea factory visit, strawberry farm stop, and Horton Plains excursion."
         }
       ]
     },
     {
-      "package_name": "South Coast Beach Retreat",
-      "duration": "5 days / 4 nights",
-      "price_per_person": 450.0,
-      "brief_description": "A highly romantic getaway to the pristine beaches of Mirissa and Galle.",
-      "category": "Romantic",
+      "package_name": "Arugam Bay Surf & Chill Package",
+      "duration": "3 days / 2 nights",
+      "price_per_person": 50000,
+      "brief_description": "Perfect beach escape for surfing, relaxation, and east coast sunsets.",
+      "category": "Beach / Adventure",
       "limitations": [
         {
           "min_person_count": 2,
           "max_person_count": 2,
           "travel_type": "couple"
+        },
+        {
+          "min_person_count": 3,
+          "max_person_count": 8,
+          "travel_type": "group"
         }
       ],
       "itineraries": [
         {
           "travel_type": "couple",
-          "itinerary_details": "Vehicle: Luxury Sedan with private driver.\nLogistics: Direct transfer to Mirissa beach resort. Sunset cruise included."
+          "itinerary_details": "Beachfront cabana stay, private surf lesson, and sunset beach dining."
+        },
+        {
+          "travel_type": "group",
+          "itinerary_details": "Shared surf coaching, beach camping option, and lagoon safari tour."
         }
       ]
     }
