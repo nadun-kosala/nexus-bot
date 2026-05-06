@@ -125,6 +125,16 @@ def create_tables(cursor):
         )
     """)
 
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS tourism_knowledge (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT UNIQUE NOT NULL,
+            description TEXT,
+            best_time_to_visit TEXT,
+            location_type TEXT
+        )
+    """)
+
 def seed_database(cursor):
     """Reads seed_data.json and populates the database if empty."""
     
@@ -183,6 +193,19 @@ def seed_database(cursor):
                 """, (package_id, itinerary.get("travel_type"), itinerary.get("itinerary_details")))
                 
         print(f"Seeded {len(packages)} tour packages with their limitations and itineraries.")
+
+    # 3. Seed Tourism Places
+    cursor.execute("SELECT COUNT(*) FROM tourism_knowledge")
+    if cursor.fetchone()[0] == 0:
+        places = data.get("tourism_places", [])
+        for place in places:
+            cursor.execute("""
+                INSERT INTO tourism_knowledge (name, description, best_time_to_visit, location_type)
+                VALUES (?, ?, ?, ?)
+            """, (
+                place.get("name"), place.get("description"), place.get("best_time_to_visit"), place.get("location_type")
+            ))
+        print(f"Seeded {len(places)} tourism places.")
 
 def initialize_db():
     """Main execution function to setup and seed the DB."""

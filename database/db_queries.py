@@ -691,3 +691,27 @@ def get_conversation_booking_state(conversation_id: int) -> str:
     except sqlite3.Error as e:
         print(f"[db_queries] get_conversation_booking_state error: {e}")
         return "{}"
+
+def get_tourism_info(place_name: str) -> dict | None:
+    """Fetch details for a specific tourism place by name (case-insensitive)."""
+    try:
+        with get_connection() as con:
+            row = con.execute(
+                "SELECT name, description, best_time_to_visit, location_type "
+                "FROM tourism_knowledge WHERE LOWER(name) = LOWER(?)",
+                (place_name,)
+            ).fetchone()
+        return dict(row) if row else None
+    except sqlite3.Error as e:
+        print(f"[db_queries] get_tourism_info error: {e}")
+        return None
+
+def get_all_place_names() -> list[str]:
+    """Fetch all tourism place names."""
+    try:
+        with get_connection() as con:
+            rows = con.execute("SELECT name FROM tourism_knowledge").fetchall()
+        return [r["name"] for r in rows]
+    except sqlite3.Error as e:
+        print(f"[db_queries] get_all_place_names error: {e}")
+        return []

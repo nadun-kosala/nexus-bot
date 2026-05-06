@@ -11,12 +11,20 @@
     {
       "package_name": "Sigiriya Cultural Explorer",
       "duration": "2 days / 1 night",
-      "price_per_person": 150.00,
+      "price_per_person": 150.0,
       "brief_description": "Explore the ancient rock fortress and surrounding cultural triangle.",
       "category": "Adventure/Cultural",
       "limitations": [
-        {"min_person_count": 2, "max_person_count": 2, "travel_type": "couple"},
-        {"min_person_count": 3, "max_person_count": 10, "travel_type": "group"}
+        {
+          "min_person_count": 2,
+          "max_person_count": 2,
+          "travel_type": "couple"
+        },
+        {
+          "min_person_count": 3,
+          "max_person_count": 10,
+          "travel_type": "group"
+        }
       ],
       "itineraries": [
         {
@@ -32,11 +40,15 @@
     {
       "package_name": "South Coast Beach Retreat",
       "duration": "5 days / 4 nights",
-      "price_per_person": 450.00,
+      "price_per_person": 450.0,
       "brief_description": "A highly romantic getaway to the pristine beaches of Mirissa and Galle.",
       "category": "Romantic",
       "limitations": [
-        {"min_person_count": 2, "max_person_count": 2, "travel_type": "couple"}
+        {
+          "min_person_count": 2,
+          "max_person_count": 2,
+          "travel_type": "couple"
+        }
       ],
       "itineraries": [
         {
@@ -44,6 +56,80 @@
           "itinerary_details": "Vehicle: Luxury Sedan with private driver.\nLogistics: Direct transfer to Mirissa beach resort. Sunset cruise included."
         }
       ]
+    }
+  ],
+  "tourism_places": [
+    {
+      "name": "Sigiriya",
+      "description": "Sigiriya is a massive column of rock nearly 200 metres high. It is an ancient rock fortress and palace ruin situated in the central Matale District.",
+      "best_time_to_visit": "January to April",
+      "location_type": "Historical"
+    },
+    {
+      "name": "Ella",
+      "description": "Ella is a small town in the Badulla District of Uva Province. It is known for its beautiful views, hiking trails, and the Nine Arch Bridge.",
+      "best_time_to_visit": "January to May",
+      "location_type": "Nature"
+    },
+    {
+      "name": "Kandy",
+      "description": "Kandy is a major city in central Sri Lanka, known for the Temple of the Sacred Tooth Relic and its scenic lake.",
+      "best_time_to_visit": "December to April",
+      "location_type": "Cultural"
+    },
+    {
+      "name": "Galle Fort",
+      "description": "Galle Fort is a UNESCO World Heritage Site built by the Portuguese and later fortified by the Dutch, featuring colonial architecture and ocean views.",
+      "best_time_to_visit": "December to April",
+      "location_type": "Historical"
+    },
+    {
+      "name": "Yala National Park",
+      "description": "Yala National Park is famous for its wildlife, especially leopards, elephants, and a variety of bird species.",
+      "best_time_to_visit": "February to June",
+      "location_type": "Wildlife"
+    },
+    {
+      "name": "Nuwara Eliya",
+      "description": "Nuwara Eliya is a hill station known for its cool climate, tea plantations, and colonial-era bungalows.",
+      "best_time_to_visit": "February to April",
+      "location_type": "Nature"
+    },
+    {
+      "name": "Mirissa",
+      "description": "Mirissa is a popular beach destination known for whale watching, surfing, and vibrant nightlife.",
+      "best_time_to_visit": "November to April",
+      "location_type": "Beach"
+    },
+    {
+      "name": "Anuradhapura",
+      "description": "Anuradhapura is an ancient capital city known for its well-preserved ruins of ancient Sri Lankan civilization and sacred Buddhist sites.",
+      "best_time_to_visit": "May to September",
+      "location_type": "Historical"
+    },
+    {
+      "name": "Polonnaruwa",
+      "description": "Polonnaruwa is another ancient city with well-presed ruins, statues, and archaeological treasures from medieval Sri Lanka.",
+      "best_time_to_visit": "May to September",
+      "location_type": "Historical"
+    },
+    {
+      "name": "Arugam Bay",
+      "description": "Arugam Bay is a world-famous surfing destination on the east coast, known for its laid-back vibe and beautiful beaches.",
+      "best_time_to_visit": "May to September",
+      "location_type": "Beach"
+    },
+    {
+      "name": "Horton Plains",
+      "description": "Horton Plains National Park is known for its unique cloud forest, grasslands, and the famous World's End viewpoint.",
+      "best_time_to_visit": "January to March",
+      "location_type": "Nature"
+    },
+    {
+      "name": "Dambulla Cave Temple",
+      "description": "Dambulla Cave Temple is a UNESCO World Heritage Site featuring ancient Buddhist cave temples with murals and statues.",
+      "best_time_to_visit": "January to April",
+      "location_type": "Historical"
     }
   ]
 }

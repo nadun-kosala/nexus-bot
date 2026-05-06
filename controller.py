@@ -31,6 +31,8 @@ from database.db_queries import (
     update_conversation_state,
     update_user_theme,
     get_random_package_names,
+    get_tourism_info,
+    get_all_place_names,
 )
 from handlers.general_handler import get_standard_response
 from handlers.learning_handler import (
@@ -77,10 +79,11 @@ COMPANY_TAG     = "company_info"
 BOOKING_TAG     = "book_package"
 MY_BOOKINGS_TAG = "my_bookings"
 WHO_AM_I_TAG    = "who_am_i"
+TOURISM_TAG     = "tourism_inquiry"
 
 ADMIN_DATA_TAGS = frozenset({
     PACKAGES_TAG, ITINERARY_TAG, LIMITS_TAG, COMPANY_TAG,
-    BOOKING_TAG, MY_BOOKINGS_TAG, WHO_AM_I_TAG,
+    BOOKING_TAG, MY_BOOKINGS_TAG, WHO_AM_I_TAG, TOURISM_TAG
 })
 
 CONFIDENCE_HIGH = 0.85
@@ -399,6 +402,28 @@ def dispatch_tag(tag: str, sentence: str, booking_state: dict, user_payload: dic
         if not profile:
             return _wrap_text("I couldn't retrieve your profile. Please try again."), booking_state
         return {"type": "user_profile", "data": profile}, booking_state
+
+    if tag == TOURISM_TAG:
+        places = get_all_place_names()
+        identified_place = None
+        for place in places:
+            if place.lower() in sentence.lower():
+                identified_place = place
+                break
+        
+        if identified_place:
+            info = get_tourism_info(identified_place)
+            if info:
+                reply = (
+                    f"**{info['name']}** is a {info['location_type']} destination.\n\n"
+                    f"{info['description']}\n\n"
+                    f"**Best time to visit:** {info['best_time_to_visit']}"
+                )
+                return _wrap_text(reply), booking_state
+            
+        places_list = "\n".join([f"• {p}" for p in places]) if places else "(None available right now)"
+        reply = f"Sri Lanka has many beautiful places! Some of our attractive destinations include:\n\n{places_list}\n\nLet me know if you want details about any of them!"
+        return _wrap_text(reply), booking_state
 
     return _wrap_text(get_standard_response(tag, intents_data)), booking_state
 
