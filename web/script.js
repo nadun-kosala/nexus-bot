@@ -73,6 +73,7 @@ let currentConversationId = null;
 
 /** Remove all chat bubbles and re-inject the static welcome message. */
 function clearChatUI() {
+  if (typeof clearSuggestions === 'function') clearSuggestions();
   chatMessages.innerHTML = `
     <div class="flex items-start gap-2 animate-fade-in">
       <div class="w-7 h-7 rounded-full bg-brand/20 border border-brand/40
@@ -748,6 +749,29 @@ function renderBotResponse(response) {
   }
 }
 
+// ── Suggestions ────────────────────────────────────────────
+function clearSuggestions() {
+  const container = document.getElementById('suggestion-container');
+  if (container) container.innerHTML = '';
+}
+
+function renderSuggestions(suggestions) {
+  clearSuggestions();
+  const container = document.getElementById('suggestion-container');
+  if (!container || !suggestions || suggestions.length === 0) return;
+  
+  suggestions.forEach(sug => {
+    const pill = document.createElement('button');
+    pill.className = 'border border-surface-border text-gray-300 rounded-full px-3 py-1.5 text-xs hover:bg-white/5 cursor-pointer transition-colors whitespace-nowrap active:scale-95';
+    pill.textContent = sug;
+    pill.onclick = () => {
+      document.getElementById('chat-input').value = sug;
+      sendMessage();
+    };
+    container.appendChild(pill);
+  });
+}
+
 // ── Chat: typing indicator ─────────────────────────────────
 function showTyping() {
   const wrapper = document.createElement('div');
@@ -782,6 +806,7 @@ async function sendMessage() {
   if (!text) return;
 
   chatInput.value = '';
+  if (typeof clearSuggestions === 'function') clearSuggestions();
   appendMessage(text, 'user');
   showTyping();
 
@@ -803,6 +828,9 @@ async function sendMessage() {
     }
 
     renderBotResponse(result.response);
+    if (result.response && result.response.suggestions) {
+      renderSuggestions(result.response.suggestions);
+    }
   } catch (err) {
     hideTyping();
     renderText('⚠️ Something went wrong. Please try again.');

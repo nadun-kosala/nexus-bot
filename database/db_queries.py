@@ -24,6 +24,20 @@ def all_package_names() -> list[str]:
         return []
 
 
+def get_random_package_names(count: int = 2) -> list[str]:
+    """Fetch random package names from the DB."""
+    try:
+        with get_connection() as con:
+            rows = con.execute(
+                "SELECT package_name FROM tour_packages ORDER BY RANDOM() LIMIT ?", 
+                (count,)
+            ).fetchall()
+        return [r["package_name"] for r in rows]
+    except sqlite3.Error as e:
+        print(f"[db_queries] get_random_package_names error: {e}")
+        return []
+
+
 def fetch_tour_packages() -> dict:
     """Return a structured dict of all packages for rich UI rendering."""
     try:

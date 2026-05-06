@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import re
 import sys
 
@@ -29,6 +30,7 @@ from database.db_queries import (
     save_message,
     update_conversation_state,
     update_user_theme,
+    get_random_package_names,
 )
 from handlers.general_handler import get_standard_response
 from handlers.learning_handler import (
@@ -402,6 +404,72 @@ def dispatch_tag(tag: str, sentence: str, booking_state: dict, user_payload: dic
 
 
 # ---------------------------------------------------------------------------
+# Suggestion Engine
+# ---------------------------------------------------------------------------
+SUGGESTION_TEMPLATES = {
+    PACKAGES_TAG: [
+        "I want to know about ${Place}",
+        "How much tour for ${Place}?",
+        "Tell me about your company",
+        "How do I book a tour?",
+        "Show my bookings"
+    ],
+    ITINERARY_TAG: [
+        "What are the limitations for ${Place}?",
+        "How much is ${Place}?",
+        "Tell me about your company"
+    ],
+    LIMITS_TAG: [
+        "Can I see the itinerary for ${Place}?",
+        "List all tour packages",
+        "Tell me about your company"
+    ],
+    COMPANY_TAG: [
+        "List all tour packages",
+        "How do I book a tour?",
+        "Who am I?"
+    ],
+    BOOKING_TAG: [
+        "List all tour packages",
+        "My bookings",
+        "Tell me about your company"
+    ],
+    MY_BOOKINGS_TAG: [
+        "List all tour packages",
+        "Who am I?",
+        "Tell me about your company"
+    ],
+    WHO_AM_I_TAG: [
+        "My bookings",
+        "List all tour packages",
+        "Tell me about your company"
+    ]
+}
+
+def build_suggestions(intent_tag: str) -> list[str]:
+    """Return 2-3 random suggestions for the given intent_tag."""
+    templates = SUGGESTION_TEMPLATES.get(intent_tag, [])
+    if not templates:
+        return []
+    
+    num_suggestions = min(len(templates), random.choice([2, 3]))
+    chosen_templates = random.sample(templates, num_suggestions)
+    
+    needs_place = any("${Place}" in t for t in chosen_templates)
+    places = get_random_package_names(count=len(chosen_templates)) if needs_place else []
+    
+    suggestions = []
+    for t in chosen_templates:
+        if "${Place}" in t:
+            place = places.pop(0) if places else "a package"
+            suggestions.append(t.replace("${Place}", place))
+        else:
+            suggestions.append(t)
+            
+    return suggestions
+
+
+# ---------------------------------------------------------------------------
 # Global state
 # ---------------------------------------------------------------------------
 learning_state = LearningState()
@@ -439,7 +507,6 @@ def get_bot_response(raw: str, token: str | None = None) -> dict:
             (i for i in intents_data["intents"] if i["tag"] == "invalid_input"), None
         )
         if _invalid_intent and _invalid_intent.get("responses"):
-            import random
             return _wrap_text(random.choice(_invalid_intent["responses"]))
         return _wrap_text("I'm sorry, that input seems invalid. Please try again with a valid question.")
 
@@ -489,7 +556,12 @@ def get_bot_response(raw: str, token: str | None = None) -> dict:
         if yes:
             is_clarifying = False
             reply, booking_state = dispatch_tag(clarify_tag, clarify_sentence, booking_state, user_payload)
-            return reply if reply else _wrap_text("I understand your question but I'm not sure how to respond.")
+            if not reply:
+                reply = _wrap_text("I understand your question but I'm not sure how to respond.")
+            suggestions = build_suggestions(clarify_tag)
+            if suggestions and isinstance(reply, dict):
+                reply["suggestions"] = suggestions
+            return reply
 
         elif no:
             is_clarifying = False
@@ -518,7 +590,12 @@ def get_bot_response(raw: str, token: str | None = None) -> dict:
 
     if prob >= CONFIDENCE_HIGH:
         reply, booking_state = dispatch_tag(tag, raw, booking_state, user_payload)
-        return reply if reply else _wrap_text("I understand your question but I'm not sure how to respond. Could you rephrase?")
+        if not reply:
+            reply = _wrap_text("I understand your question but I'm not sure how to respond. Could you rephrase?")
+        suggestions = build_suggestions(tag)
+        if suggestions and isinstance(reply, dict):
+            reply["suggestions"] = suggestions
+        return reply
 
     elif prob >= CONFIDENCE_MEDIUM:
         friendly = tag.replace("_", " ")
