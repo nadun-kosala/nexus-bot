@@ -431,7 +431,7 @@ def get_bot_response(raw: str, token: str | None = None) -> dict:
     is_booking_date_step = (
         booking_state.get("active")
         and not booking_state.get("awaiting_package")
-        and booking_state.get("current_step") == "travel_date" or booking_state.get("current_step") == "pax_count"
+        and booking_state.get("current_step") == "phone_number" or booking_state.get("current_step") == "travel_date" or booking_state.get("current_step") == "pax_count"
     )
 
     if not is_booking_date_step and not is_valid_input(raw):
