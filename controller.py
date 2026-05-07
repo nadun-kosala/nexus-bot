@@ -612,6 +612,9 @@ def get_bot_response(raw: str, token: str | None = None) -> dict:
         return _wrap_text(learned)
 
     tag, prob = run_model(raw)
+    print("prob => ", prob)
+    print("tag => ", tag)
+    print("raw => ", raw)
 
     if prob >= CONFIDENCE_HIGH:
         reply, booking_state = dispatch_tag(tag, raw, booking_state, user_payload)
@@ -773,7 +776,7 @@ def export_conversation_js(token: str, conversation_id: int) -> dict:
         return {"ok": False, "error": "Invalid or expired token."}
 
     messages = get_conversation_messages(conversation_id)
-    lines = ["Nexus — Werdora Travel Chat Export", "=" * 40, ""]
+    lines = ["Nexus — Sri Lanka Travel Chat Export", "=" * 40, ""]
     for m in messages:
         label = "You" if m["sender"] == "user" else "Nexus"
         rtype = m.get("response_type", "text")

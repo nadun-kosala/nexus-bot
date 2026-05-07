@@ -242,7 +242,7 @@ def fetch_company_info(user_input: str) -> dict:
                 ),
             }
 
-        name  = row["company_name"]  or "Werdora Travel Escapes"
+        name  = row["company_name"]  or "Nexus - Sri Lanka Travel"
         desc  = row["company_description"] or ""
         certs_raw = row["certifications"] or ""
         fb    = row["facebook_link"]   or None
