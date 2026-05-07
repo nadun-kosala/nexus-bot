@@ -894,7 +894,7 @@ def lookup_learned_fact(question: str) -> str | None:
     try:
         with _conn() as con:
             rows = con.execute(
-                "SELECT user_question, bot_answer FROM learned_facts"
+                "SELECT user_question, bot_answer FROM learned_facts WHERE is_verified = 1"
             ).fetchall()
         if not rows:
             return None
@@ -927,7 +927,7 @@ def save_learned_fact(question: str, answer: str) -> None:
                 print(f"[chat.py] Updated fact — Q: '{question}'")
             else:
                 con.execute(
-                    "INSERT INTO learned_facts (user_question, bot_answer) VALUES (?, ?)",
+                    "INSERT INTO learned_facts (user_question, bot_answer, is_verified) VALUES (?, ?, 0)",
                     (question.strip(), answer.strip()),
                 )
                 print(f"[chat.py] Saved fact   — Q: '{question}' | A: '{answer}'")

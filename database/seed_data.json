@@ -312,5 +312,71 @@
       "best_time_to_visit": "January to April",
       "location_type": "Historical"
     }
+  ],
+  "semantic_knowledge": [
+    {
+      "question": "Tell me about Sigiriya.",
+      "answer": "Sigiriya is an ancient rock fortress in central Sri Lanka known for its frescoes, water gardens, and panoramic views from the summit."
+    },
+    {
+      "question": "What can I see in Ella?",
+      "answer": "Ella is a scenic hill town famous for the Nine Arch Bridge, Ella Rock, and lush tea estates with spectacular mountain views."
+    },
+    {
+      "question": "What is special about Galle Fort?",
+      "answer": "Galle Fort is a UNESCO World Heritage site with Dutch colonial architecture, seaside ramparts, boutique shops, and historic cafes."
+    },
+    {
+      "question": "What should I know about the Kandy Temple?",
+      "answer": "The Temple of the Sacred Tooth Relic in Kandy is one of Sri Lanka's most sacred Buddhist sites, and visitors should dress modestly and maintain a respectful silence."
+    },
+    {
+      "question": "How is a Yala safari?",
+      "answer": "Yala National Park offers wildlife safaris where you can often spot leopards, elephants, water buffalo, and many bird species in their natural habitat."
+    },
+    {
+      "question": "How do I get an ETA visa for Sri Lanka?",
+ "answer": "Most travellers apply for an ETA online before arrival, and approval usually takes a few hours to 72 hours. Make sure your passport is valid for at least six months."
+    },
+    {
+      "question": "What is the best time to visit Sri Lanka?",
+      "answer": "The best time depends on the region: December to April for the west and south coasts, and May to September for the east coast."
+    },
+    {
+      "question": "What currency do they use in Sri Lanka?",
+      "answer": "Sri Lanka uses the Sri Lankan Rupee, often written as LKR. Most tourist areas accept cash and cards, but cash is still useful for tuk-tuks and smaller vendors."
+    },
+    {
+      "question": "How do I get around locally in Sri Lanka?",
+      "answer": "Local transport options include scenic trains, tuk-tuks for short trips, private cars with drivers, and intercity buses for budget travel."
+    },
+    {
+      "question": "What is Kottu?",
+      "answer": "Kottu is a popular Sri Lankan street food made from chopped roti stir-fried with vegetables, eggs, meat, and aromatic spices."
+    },
+    {
+      "question": "What are hoppers?",
+      "answer": "Hoppers are bowl-shaped pancakes made from fermented rice flour and coconut milk, often served with sambol, curry, or egg."
+    },
+    {
+      "question": "How should I dress at temples in Sri Lanka?",
+      "answer": "When visiting temples, cover your shoulders and knees, remove your shoes and hat, and avoid wearing revealing clothing."
+    },
+    {
+      "question": "Tell me about the Perahera festival.",
+      "answer": "The Kandy Esala Perahera is a grand procession featuring decorated elephants, dancers, drummers, and traditional performers held each July or August."
+    },
+    {
+      "question": "Is it easy to travel by train in Sri Lanka?",
+      "answer": "Train travel in Sri Lanka is popular for its scenic routes, especially between Kandy, Nuwara Eliya, and Ella, but tickets can sell out quickly on peak routes."
+    },
+    {
+      "question": "Can I use tuk-tuks everywhere?",
+      "answer": "Tuk-tuks are widely available for short trips in cities and tourist towns, but always agree on the fare before starting your ride."
+    },
+    {
+      "question": "When should I book my Sri Lanka holiday?",
+      "answer": "Plan according to the region you want to visit: late year for the west and south, and mid-year for the east, allowing extra time for ETA and accommodation bookings."
+    }
   ]
 }

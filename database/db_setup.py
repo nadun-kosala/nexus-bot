@@ -87,9 +87,15 @@ def create_tables(cursor):
         CREATE TABLE IF NOT EXISTS learned_facts (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             user_question TEXT NOT NULL,
-            bot_answer TEXT NOT NULL
+            bot_answer TEXT NOT NULL,
+            is_verified BOOLEAN DEFAULT 0
         )
     """)
+
+    cursor.execute("PRAGMA table_info(learned_facts)")
+    learned_facts_columns = [row[1] for row in cursor.fetchall()]
+    if "is_verified" not in learned_facts_columns:
+        cursor.execute("ALTER TABLE learned_facts ADD COLUMN is_verified BOOLEAN DEFAULT 0")
 
     cursor.execute(
         """
@@ -132,6 +138,23 @@ def create_tables(cursor):
             description TEXT,
             best_time_to_visit TEXT,
             location_type TEXT
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS semantic_knowledge (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            question TEXT NOT NULL,
+            answer TEXT NOT NULL
+        )
+    """)
+
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS unresolved_queries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            query_text TEXT NOT NULL,
+            timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
+            confidence_score REAL
         )
     """)
 
@@ -206,6 +229,16 @@ def seed_database(cursor):
                 place.get("name"), place.get("description"), place.get("best_time_to_visit"), place.get("location_type")
             ))
         print(f"Seeded {len(places)} tourism places.")
+
+    cursor.execute("SELECT COUNT(*) FROM semantic_knowledge")
+    if cursor.fetchone()[0] == 0:
+        qa_pairs = data.get("semantic_knowledge", [])
+        for pair in qa_pairs:
+            cursor.execute(
+                "INSERT INTO semantic_knowledge (question, answer) VALUES (?, ?)",
+                (pair.get("question"), pair.get("answer")),
+            )
+        print(f"Seeded {len(qa_pairs)} semantic knowledge entries.")
 
 def initialize_db():
     """Main execution function to setup and seed the DB."""

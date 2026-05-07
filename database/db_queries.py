@@ -402,7 +402,7 @@ def lookup_learned_fact(question: str, fuzzy_score_func, threshold: float) -> st
     try:
         with get_connection() as con:
             rows = con.execute(
-                "SELECT user_question, bot_answer FROM learned_facts"
+                "SELECT user_question, bot_answer FROM learned_facts WHERE is_verified = 1"
             ).fetchall()
         if not rows:
             return None
@@ -435,7 +435,7 @@ def save_learned_fact(question: str, answer: str) -> None:
                 print(f"[main.py] Updated fact — Q: '{question}'")
             else:
                 con.execute(
-                    "INSERT INTO learned_facts (user_question, bot_answer) VALUES (?, ?)",
+                    "INSERT INTO learned_facts (user_question, bot_answer, is_verified) VALUES (?, ?, 0)",
                     (question.strip(), answer.strip()),
                 )
                 print(f"[main.py] Saved fact   — Q: '{question}' | A: '{answer}'")
@@ -715,3 +715,29 @@ def get_all_place_names() -> list[str]:
     except sqlite3.Error as e:
         print(f"[db_queries] get_all_place_names error: {e}")
         return []
+
+
+def get_semantic_knowledge_items() -> list[tuple[str, str]]:
+    """Return all semantic knowledge question-answer pairs."""
+    try:
+        with get_connection() as con:
+            rows = con.execute(
+                "SELECT question, answer FROM semantic_knowledge"
+            ).fetchall()
+        return [(r["question"], r["answer"]) for r in rows]
+    except sqlite3.Error as e:
+        print(f"[db_queries] get_semantic_knowledge_items error: {e}")
+        return []
+
+
+def insert_unresolved_query(query_text: str, confidence_score: float) -> None:
+    """Persist a low-confidence unresolved query for later review."""
+    try:
+        with get_connection() as con:
+            con.execute(
+                "INSERT INTO unresolved_queries (query_text, confidence_score) VALUES (?, ?)",
+                (query_text.strip(), confidence_score),
+            )
+            con.commit()
+    except sqlite3.Error as e:
+        print(f"[db_queries] insert_unresolved_query error: {e}")

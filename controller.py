@@ -24,6 +24,7 @@ from database.db_queries import (
     get_user_preferences,
     get_user_profile,
     is_duplicate_booking,
+    insert_unresolved_query,
     lookup_learned_fact,
     save_booking,
     save_learned_fact,
@@ -40,6 +41,7 @@ from handlers.learning_handler import (
     capture_learning_answer,
     handle_low_confidence,
 )
+from nlp_utils import normalize_entities
 from handlers.tour_handler import (
     fuzzy_match_package,
     fuzzy_score,
@@ -47,6 +49,7 @@ from handlers.tour_handler import (
     handle_inquire_limitations,
     handle_inquire_packages,
 )
+from semantic_handler import get_semantic_match, validate_context
 
 from handlers.auth_handler import get_current_user, login_user, register_user
 from utils.validator import is_valid_input, validate_booking_date
@@ -88,6 +91,7 @@ ADMIN_DATA_TAGS = frozenset({
 
 CONFIDENCE_HIGH = 0.85
 CONFIDENCE_MEDIUM = 0.60
+SEMANTIC_ACTIVATION_CONFIDENCE = 0.80
 FUZZY_FACT_THRESHOLD = 0.72
 BOT_NAME = "Nexus"
 CANCEL_WORDS = frozenset(
@@ -611,7 +615,8 @@ def get_bot_response(raw: str, token: str | None = None) -> dict:
     if learned:
         return _wrap_text(learned)
 
-    tag, prob = run_model(raw)
+    normalized_raw = normalize_entities(raw)
+    tag, prob = run_model(normalized_raw)
     print("prob => ", prob)
     print("tag => ", tag)
     print("raw => ", raw)
@@ -625,6 +630,12 @@ def get_bot_response(raw: str, token: str | None = None) -> dict:
             reply["suggestions"] = suggestions
         return reply
 
+    semantic_answer = None
+    if prob < SEMANTIC_ACTIVATION_CONFIDENCE:
+        semantic_answer = get_semantic_match(normalized_raw)
+    if semantic_answer:
+        return _wrap_text(semantic_answer)
+
     elif prob >= CONFIDENCE_MEDIUM:
         friendly = tag.replace("_", " ")
         is_clarifying = True
@@ -633,6 +644,17 @@ def get_bot_response(raw: str, token: str | None = None) -> dict:
         return _wrap_text(f"I think you're asking about '{friendly}' — is that correct? (yes / no)")
 
     else:
+        try:
+            insert_unresolved_query(raw, prob)
+        except Exception:
+            pass
+
+        if not validate_context(raw):
+            return _wrap_text(
+                "I specialize in Sri Lankan tourism and tour bookings. "
+                "I'm afraid I can't help with that specific topic."
+            )
+
         reply, learning_state = handle_low_confidence(raw, tag, ADMIN_DATA_TAGS)
         return _wrap_text(reply)
 
