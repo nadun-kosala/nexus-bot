@@ -437,19 +437,19 @@ SUGGESTION_TEMPLATES = {
     PACKAGES_TAG: [
         "I want to know about ${Place}",
         "How much tour for ${Place}?",
-        "Tell me about your company",
+        "Who are you",
         "How do I book a tour?",
         "Show my bookings"
     ],
     ITINERARY_TAG: [
         "What are the limitations for ${Place}?",
         "How much is ${Place}?",
-        "Tell me about your company"
+        "Who are you"
     ],
     LIMITS_TAG: [
         "Can I see the itinerary for ${Place}?",
         "List all tour packages",
-        "Tell me about your company"
+        "Who are you"
     ],
     COMPANY_TAG: [
         "List all tour packages",
@@ -459,17 +459,17 @@ SUGGESTION_TEMPLATES = {
     BOOKING_TAG: [
         "List all tour packages",
         "My bookings",
-        "Tell me about your company"
+        "Who are you"
     ],
     MY_BOOKINGS_TAG: [
         "List all tour packages",
         "Who am I?",
-        "Tell me about your company"
+        "Who are you"
     ],
     WHO_AM_I_TAG: [
         "My bookings",
         "List all tour packages",
-        "Tell me about your company"
+        "Who are you"
     ]
 }
 
