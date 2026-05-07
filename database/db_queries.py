@@ -3,8 +3,8 @@ from __future__ import annotations
 import os
 import sqlite3
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(_HERE, "chatbot_knowledge.db")
+from utils.path_resolver import get_db_path
+DB_PATH = get_db_path()
 
 
 def get_connection() -> sqlite3.Connection:

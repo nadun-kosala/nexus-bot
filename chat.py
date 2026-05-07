@@ -78,9 +78,11 @@ except ImportError as _ie:
 # Paths & constants
 # ---------------------------------------------------------------------------
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
+from utils.path_resolver import get_base_path, get_db_path
 
-DB_PATH      = os.path.join(_HERE, "database", "chatbot_knowledge.db")
+_HERE = get_base_path()
+
+DB_PATH      = get_db_path()
 INTENTS_PATH = os.path.join(_HERE, "intents.json")
 MODEL_PATH   = os.path.join(_HERE, "data.pth")
 

@@ -100,7 +100,8 @@ from utils.validator import is_valid_input, validate_booking_date
 # ---------------------------------------------------------------------------
 # Paths & constants
 # ---------------------------------------------------------------------------
-_HERE = os.path.dirname(os.path.abspath(__file__))
+from utils.path_resolver import get_base_path, get_db_path
+_HERE = get_base_path()
 INTENTS_PATH = os.path.join(_HERE, "intents.json")
 MODEL_PATH   = os.path.join(_HERE, "data.pth")
 

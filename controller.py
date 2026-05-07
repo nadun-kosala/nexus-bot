@@ -68,7 +68,9 @@ except ImportError as _ie:
         "Ensure model.py and nltk_utils.py are in the same directory as main.py."
     )
 
-_HERE = os.path.dirname(os.path.abspath(__file__))
+from utils.path_resolver import get_base_path
+
+_HERE = get_base_path()
 INTENTS_PATH = os.path.join(_HERE, "intents.json")
 MODEL_PATH = os.path.join(_HERE, "data.pth")
 
@@ -858,5 +860,6 @@ def finalize_booking_js(token: str, conversation_id: int | None = None) -> dict:
 
 
 if __name__ == "__main__":
-    eel.init("web")
+    web_dir = os.path.join(get_base_path(), "web")
+    eel.init(web_dir)
     eel.start("index.html", size=(500, 750))
