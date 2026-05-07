@@ -204,7 +204,7 @@ def handle_booking_step(state: dict, user_input: str) -> tuple[str, dict]:
                 )
             return (_wrap_text("❌ There was a problem saving your booking. Please try again or contact us directly."), {"active": False})
         if no:
-            return (_wrap_text("Booking not confirmed. Would you like to start over?"), {"active": False})
+            return (_wrap_text("Booking cancelled. How else can I help?"), {"active": False})
         return _wrap_text("Please reply 'yes' to confirm or 'no' to cancel."), state
 
     step = state["current_step"]
@@ -612,10 +612,7 @@ def get_bot_response(raw: str, token: str | None = None) -> dict:
         return _wrap_text(learned)
 
     tag, prob = run_model(raw)
-    print("prob => ", prob)
-    print("tag => ", tag)
-    print("raw => ", raw)
-
+    
     if prob >= CONFIDENCE_HIGH:
         reply, booking_state = dispatch_tag(tag, raw, booking_state, user_payload)
         if not reply:
