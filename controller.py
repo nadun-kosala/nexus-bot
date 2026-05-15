@@ -226,12 +226,10 @@ def handle_booking_step(state: dict, user_input: str) -> tuple[str, dict]:
         data["phone_number"] = "" if il.lower() == "skip" else il
 
     elif step == "travel_date":
-        # Validate the date format and ensure it's not in the past
         is_valid, error_msg = validate_booking_date(il)
         if not is_valid:
             return _wrap_text(error_msg), state
 
-        # Check for duplicate bookings
         user_id = data.get("user_id")
         package_name = data.get("package_name")
         if user_id and package_name and is_duplicate_booking(user_id, package_name, il):
@@ -363,7 +361,6 @@ def run_model(sentence: str) -> tuple[str, float]:
 def dispatch_tag(tag: str, sentence: str, booking_state: dict, user_payload: dict | None) -> tuple[dict | None, dict]:
     if tag == PACKAGES_TAG:
         reply, _ = handle_inquire_packages(sentence)
-        # reply may be a rich dict (package_list) or a plain string fallback
         return (reply if isinstance(reply, dict) else _wrap_text(reply)), booking_state
 
     if tag == ITINERARY_TAG:
@@ -373,8 +370,6 @@ def dispatch_tag(tag: str, sentence: str, booking_state: dict, user_payload: dic
         return _wrap_text(handle_inquire_limitations(sentence)), booking_state
 
     if tag == COMPANY_TAG:
-        # fetch_company_info returns a structured dict; pass it through directly.
-        # Fall back to _wrap_text only if a plain string is returned.
         raw = fetch_company_info(sentence)
         return (raw if isinstance(raw, dict) else _wrap_text(raw)), booking_state
 
@@ -474,7 +469,6 @@ SUGGESTION_TEMPLATES = {
 }
 
 def build_suggestions(intent_tag: str) -> list[str]:
-    """Return 2-3 random suggestions for the given intent_tag."""
     templates = SUGGESTION_TEMPLATES.get(intent_tag, [])
     if not templates:
         return []
@@ -516,13 +510,7 @@ def get_bot_response(raw: str, token: str | None = None) -> dict:
     if raw.lower() in {"quit", "exit"}:
         return _wrap_text("Goodbye! Hope to see you again soon. 🌴")
 
-    # ------------------------------------------------------------------
-    # Input validation gate — must come before model inference AND before
-    # the self-learning threshold check so gibberish never pollutes the DB.
-    #
-    # EXCEPTION: If booking_state is active and waiting for a date input,
-    # bypass the alphabetic character check to allow dates like "2025-11-05".
-    # ------------------------------------------------------------------
+ 
     is_booking_date_step = (
         booking_state.get("active")
         and not booking_state.get("awaiting_package")
@@ -635,28 +623,12 @@ def get_bot_response(raw: str, token: str | None = None) -> dict:
         reply, learning_state = handle_low_confidence(raw, tag, ADMIN_DATA_TAGS)
         return _wrap_text(reply)
 
-
-# ---------------------------------------------------------------------------
-# Eel-exposed functions (JS → Python bridge)
-# ---------------------------------------------------------------------------
-
 @eel.expose
 def get_bot_response_js(
     raw: str,
     token: str | None = None,
     conversation_id: int | None = None,
 ) -> dict:
-    """
-    Eel wrapper around get_bot_response with persistent chat history.
-
-    For authenticated users:
-      - Auto-creates a conversation on the first message if conversation_id is None.
-      - Saves the user's input and the bot's response to the messages table.
-      - Serialises the active booking_state to the conversations table.
-
-    Returns:
-      {"response": <bot response dict>, "conversation_id": <int or null>}
-    """
     response = get_bot_response(raw, token)
 
     user_payload = get_current_user(token) if token else None
@@ -665,25 +637,20 @@ def get_bot_response_js(
     if user_payload:
         uid = user_payload["user_id"]
 
-        # 1. Create a new conversation on the first message
         if not active_conv_id:
             title = raw.strip()[:60] or "New Chat"
             active_conv_id = create_conversation(uid, title)
 
         if active_conv_id:
-            # 2. Persist user message
             save_message(active_conv_id, "user", raw, "text")
 
-            # 3. Persist bot response
             rtype = response.get("type", "text") if isinstance(response, dict) else "text"
             if rtype == "text":
                 content = response.get("message", "") if isinstance(response, dict) else str(response)
             else:
-                # Rich response (booking_summary etc.) — serialise the whole dict
                 content = json.dumps(response)
             save_message(active_conv_id, "bot", content, rtype)
 
-            # 4. Persist booking_state so the flow can be resumed
             try:
                 state_json = json.dumps(booking_state)
             except (TypeError, ValueError):
@@ -695,10 +662,8 @@ def get_bot_response_js(
 
 @eel.expose
 def login_user_js(email: str, password: str) -> dict:
-    """Expose login_user to JavaScript. Returns {ok, data} dict including theme_id."""
     ok, result = login_user(email, password)
     if ok:
-        # Fetch the user's saved theme so the frontend can apply it immediately
         user_payload = get_current_user(result["token"])
         theme_id = "theme-dark"
         if user_payload:
@@ -711,14 +676,12 @@ def login_user_js(email: str, password: str) -> dict:
 
 @eel.expose
 def register_user_js(first_name: str, last_name: str, email: str, password: str) -> dict:
-    """Expose register_user to JavaScript. Returns {ok, message} dict."""
     ok, message = register_user(first_name, last_name, email, password)
     return {"ok": ok, "message": message}
 
 
 @eel.expose
 def get_preferences_js(token: str) -> dict:
-    """Return the current user's preferences dict. Requires a valid JWT token."""
     user_payload = get_current_user(token)
     if not user_payload:
         return {"ok": False, "error": "Invalid or expired token."}
@@ -728,7 +691,6 @@ def get_preferences_js(token: str) -> dict:
 
 @eel.expose
 def update_theme_js(token: str, theme_id: str) -> dict:
-    """Persist a new theme_id for the authenticated user."""
     user_payload = get_current_user(token)
     if not user_payload:
         return {"ok": False, "error": "Invalid or expired token."}
@@ -738,7 +700,6 @@ def update_theme_js(token: str, theme_id: str) -> dict:
 
 @eel.expose
 def get_history_list_js(token: str) -> dict:
-    """Return a list of the user's past conversations."""
     user_payload = get_current_user(token)
     if not user_payload:
         return {"ok": False, "error": "Invalid or expired token."}
@@ -748,10 +709,6 @@ def get_history_list_js(token: str) -> dict:
 
 @eel.expose
 def load_conversation_js(token: str, conversation_id: int) -> dict:
-    """
-    Load a past conversation: restore its booking_state on the backend
-    and return all messages so the frontend can re-render them.
-    """
     global booking_state
     user_payload = get_current_user(token)
     if not user_payload:
@@ -769,7 +726,6 @@ def load_conversation_js(token: str, conversation_id: int) -> dict:
 
 @eel.expose
 def export_conversation_js(token: str, conversation_id: int) -> dict:
-    """Format a conversation as a plain-text string suitable for download."""
     user_payload = get_current_user(token)
     if not user_payload:
         return {"ok": False, "error": "Invalid or expired token."}
@@ -796,10 +752,6 @@ def export_conversation_js(token: str, conversation_id: int) -> dict:
 
 @eel.expose
 def new_conversation_js(token: str) -> dict:
-    """
-    Reset the backend booking_state for a fresh conversation.
-    Returns ok so the frontend knows the server state was cleared.
-    """
     global booking_state, learning_state, is_clarifying, clarify_tag, clarify_sentence
     booking_state  = {}
     learning_state = LearningState()
@@ -811,34 +763,20 @@ def new_conversation_js(token: str) -> dict:
 
 @eel.expose
 def finalize_booking_js(token: str, conversation_id: int | None = None) -> dict:
-    """
-    Finalize and save a booking from the current booking_state.
-    
-    This function is called when a user clicks the "Confirm" button on the
-    booking summary card. It:
-    1. Validates that booking_state is in the awaiting_confirm stage
-    2. Saves the booking to the database
-    3. Clears the booking_state for future bookings
-    4. Returns success/failure status
-    """
     global booking_state
 
-    # Validate that we have a current booking in awaiting_confirm state
     if not booking_state.get("awaiting_confirm"):
         return {
             "ok": False,
             "error": "No booking to confirm at this time. Please start a new booking."
         }
 
-    # Validate user is authenticated
     user_payload = get_current_user(token)
     if not user_payload:
         return {"ok": False, "error": "Invalid or expired token. Please sign in again."}
 
-    # Attempt to save the booking
     try:
         if save_booking(booking_state["data"]):
-            # Clear the booking state on success
             booking_state = {}
             return {
                 "ok": True,

@@ -53,9 +53,6 @@ import nltk
 from difflib import SequenceMatcher
 from nltk.stem import WordNetLemmatizer
 
-# ---------------------------------------------------------------------------
-# NLTK resource bootstrap
-# ---------------------------------------------------------------------------
 for _res in ("punkt", "wordnet", "omw-1.4", "punkt_tab"):
     try:
         nltk.data.find(
@@ -64,7 +61,6 @@ for _res in ("punkt", "wordnet", "omw-1.4", "punkt_tab"):
     except LookupError:
         nltk.download(_res, quiet=True)
 
-# Local project utilities
 try:
     from model import NeuralNet
     from nltk_utils import bag_of_words, tokenize
@@ -74,9 +70,6 @@ except ImportError as _ie:
         "Ensure model.py and nltk_utils.py are in the same directory as chat.py."
     )
 
-# ---------------------------------------------------------------------------
-# Paths & constants
-# ---------------------------------------------------------------------------
 
 from utils.path_resolver import get_base_path, get_db_path
 
@@ -86,14 +79,12 @@ DB_PATH      = get_db_path()
 INTENTS_PATH = os.path.join(_HERE, "intents.json")
 MODEL_PATH   = os.path.join(_HERE, "data.pth")
 
-# Intent tag constants — must match intents.json tags exactly
 PACKAGES_TAG   = "tour_packages"
 ITINERARY_TAG  = "inquire_itinerary"
 LIMITS_TAG     = "inquire_limitations"
 COMPANY_TAG    = "company_info"
 BOOKING_TAG    = "book_package"
 
-# All tags that query admin-managed DB content (never trigger learning mode)
 ADMIN_DATA_TAGS = frozenset({
     PACKAGES_TAG, ITINERARY_TAG, LIMITS_TAG, COMPANY_TAG, BOOKING_TAG
 })
@@ -110,8 +101,7 @@ CANCEL_WORDS = frozenset(
     {"cancel", "stop", "exit", "nevermind", "never mind", "abort", "quit"}
 )
 
-# Keywords whose presence in a low-confidence query should block learning mode
-# because the topic maps to admin-managed DB data
+
 ADMIN_DATA_KEYWORDS = [
     "price", "cost", "how much", "duration", "how long", "days", "nights",
     "package", "tour", "safari", "beach", "hill", "cultural", "wildlife",
@@ -232,7 +222,6 @@ def fuzzy_match_package(user_input: str, threshold: float = FUZZY_PKG_THRESHOLD)
     for name in names:
         nl    = name.lower()
         score = fuzzy_score(il, nl)
-        # Bonus: any meaningful input word is a substring of the package name
         for w in words:
             if w in nl:
                 score = min(1.0, score + 0.22)
@@ -321,15 +310,12 @@ def fetch_package_detail(name: str, user_input: str) -> str:
         desc     = pkg["brief_description"]
         category = pkg["category"]
 
-        # ── Price only ───────────────────────────────────────────────────
         if wants_price and not wants_duration:
             return f"The **{pkg_name}** package is priced at LKR {price:,.2f} per person."
 
-        # ── Duration only ────────────────────────────────────────────────
         if wants_duration and not wants_price:
             return f"The **{pkg_name}** package lasts {duration}."
 
-        # ── Full details (default) ───────────────────────────────────────
         with _conn() as con:
             lims = con.execute(
                 "SELECT travel_type, min_person_count, max_person_count "
@@ -470,16 +456,6 @@ def fetch_limitations(user_input: str) -> str:
 # ---------------------------------------------------------------------------
 
 def handle_packages_intent(user_input: str) -> tuple[str, bool]:
-    """
-    Route a tour-package query to the correct fetch function.
-
-    Detects list vs. specific-package requests and further delegates
-    itinerary / limitation sub-queries to their own functions so that
-    the logic stays clean when these intents fire via the packages tag.
-
-    Returns (response_text, should_learn).
-    should_learn is always False — package data is admin-managed.
-    """
     il = user_input.lower()
 
     wants_list = any(k in il for k in [
@@ -491,7 +467,6 @@ def handle_packages_intent(user_input: str) -> tuple[str, bool]:
     if wants_list:
         return fetch_package_list(), False
 
-    # Delegate sub-intents if keywords are present
     if any(k in il for k in ["itinerary", "schedule", "day by day", "programme", "plan"]):
         return fetch_itinerary(user_input), False
 
@@ -506,7 +481,6 @@ def handle_packages_intent(user_input: str) -> tuple[str, bool]:
     if matched:
         return fetch_package_detail(matched, user_input), False
 
-    # No specific package identified — helpful redirect, no learning
     return (
         "I'm not sure which package you mean. "
         "Try asking me to 'list all packages', or use a keyword like "

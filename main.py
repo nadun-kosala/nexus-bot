@@ -1,26 +1,3 @@
-"""
-main.py  –  Terminal REPL for Nexus Tourism Chatbot
-=====================================================
-Drop this file into the project root (same folder as model.py, nltk_utils.py,
-intents.json, data.pth, database/, handlers/, utils/).
-
-Run:
-    python main.py
-
-Optional flags:
-    --token <jwt>   Start as an authenticated user (skip the login prompt).
-    --login         Force an interactive login at startup.
-    --register      Register a new account before chatting.
-
-All chatbot features work identically to the GUI version:
-  • NLP intent classification (PyTorch model)
-  • Tour-package enquiries & itinerary look-ups
-  • Booking flow (step-by-step prompts)
-  • Self-learning (low-confidence → bot asks for answer, saves to DB)
-  • Clarification round-trips
-  • Company info, user profile, booking history
-"""
-
 from __future__ import annotations
 
 import argparse

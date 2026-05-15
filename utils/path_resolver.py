@@ -3,17 +3,13 @@ import os
 import shutil
 
 def get_base_path():
-    """Get absolute path to resource, works for dev and for PyInstaller"""
     try:
-        # PyInstaller creates a temp folder and stores path in _MEIPASS
         base_path = sys._MEIPASS
     except Exception:
-        # If running as script, base_path is the parent directory of 'utils'
         base_path = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     return base_path
 
 def get_db_path():
-    """Ensure database is in a persistent location"""
     if sys.platform == 'win32':
         app_dir = os.path.join(os.environ.get('APPDATA', os.path.expanduser("~")), "Nexus")
     else:

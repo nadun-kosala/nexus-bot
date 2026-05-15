@@ -23,13 +23,6 @@ def fuzzy_score(a: str, b: str) -> float:
 
 
 def fuzzy_match_package(user_input: str, threshold: float = FUZZY_PKG_THRESHOLD) -> str | None:
-    """
-    Match user input to the closest tour_packages.package_name.
-
-    Applies a substring bonus so short keyword queries like "safari",
-    "beach", or "cultural" reliably resolve to the correct package.
-    Returns None when no match exceeds the threshold.
-    """
     names = all_package_names()
     if not names:
         return None

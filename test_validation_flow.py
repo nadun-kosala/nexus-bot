@@ -1,14 +1,3 @@
-"""
-test_validation_flow.py
------------------------
-Test suite for the refined input validation logic and booking flow.
-
-Tests:
-1. validate_booking_date() function behavior
-2. is_duplicate_booking() function behavior
-3. Context-aware validation gate in get_bot_response()
-"""
-
 import unittest
 from datetime import datetime, timedelta
 from unittest.mock import patch, MagicMock
@@ -82,7 +71,7 @@ class TestInputValidationContextAwareness(unittest.TestCase):
 
     def test_gibberish_rejected(self):
         """Should reject gibberish input when NOT in booking date step."""
-        gibberish = "zzzzzzzzzzzzz"  # Excessive repetition
+        gibberish = "zzzzzzzzzzzzz"
         is_valid = is_valid_input(gibberish)
         self.assertFalse(is_valid)
 
@@ -129,11 +118,9 @@ class TestIsDuplicateBooking(unittest.TestCase):
         mock_conn = MagicMock()
         mock_get_conn.return_value.__enter__.return_value = mock_conn
 
-        # Setup mock for package lookup
         mock_pkg = MagicMock()
         mock_pkg.__getitem__ = lambda self, key: 1 if key == 'id' else None
         
-        # Setup mock for duplicate check
         mock_result = MagicMock()
         mock_result.__getitem__ = lambda self, key: 1 if key == 'count' else None
         
@@ -161,19 +148,15 @@ class TestBookingFlowIntegration(unittest.TestCase):
             }
         }
 
-        # Test with past date
         yesterday = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
         reply, updated_state = handle_booking_step(state, yesterday)
         
         reply_dict = reply if isinstance(reply, dict) else _wrap_text(reply)
         self.assertIn("past", reply_dict["message"].lower())
 
-        # Test with future date (should pass date validation)
-        # Note: This test would require mocking is_duplicate_booking
         tomorrow = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
         with patch('database.db_queries.is_duplicate_booking', return_value=False):
             reply, updated_state = handle_booking_step(state, tomorrow)
-            # Should move to next step, not return an error
             self.assertEqual(updated_state["current_step"], "pax_count")
 
 
